@@ -477,6 +477,45 @@ class TestPerUserRateLimits(IntegrationTestCase):
 				frappe.conf["helixhr_rate_limits"] = original
 
 
+class TestPortalTracebackSuppression(IntegrationTestCase):
+	"""`utils.suppress_portal_tracebacks` is the `before_request` hook that
+	keeps a traceback out of portal API responses even when System Settings
+	`allow_error_traceback` is on and the caller is a System User."""
+
+	class _Request:
+		def __init__(self, path):
+			self.path = path
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.addCleanup(lambda: setattr(frappe.local.flags, "disable_traceback", False))
+		self.addCleanup(setattr, frappe.local, "request", getattr(frappe.local, "request", None))
+		frappe.local.flags.disable_traceback = False
+		original = frappe.db.get_single_value("System Settings", "allow_error_traceback")
+		frappe.db.set_single_value("System Settings", "allow_error_traceback", 1)
+		frappe.clear_cache()
+		self.addCleanup(frappe.db.set_single_value, "System Settings", "allow_error_traceback", original)
+		self.addCleanup(frappe.clear_cache)
+
+	def _allowed_after(self, path):
+		from frappe.utils.response import is_traceback_allowed
+
+		frappe.local.request = self._Request(path)
+		utils.suppress_portal_tracebacks()
+		with patch.object(frappe, "_dev_server", 0):
+			return bool(is_traceback_allowed())
+
+	def test_a_portal_call_never_carries_a_traceback(self):
+		self.assertFalse(self._allowed_after("/api/method/helixhr.api.get_bootstrap"))
+
+	def test_other_calls_keep_the_site_setting(self):
+		self.assertTrue(self._allowed_after("/api/method/frappe.client.get_list"))
+		self.assertTrue(self._allowed_after("/app/home"))
+
+	def test_the_hook_is_registered(self):
+		self.assertIn("helixhr.utils.suppress_portal_tracebacks", frappe.get_hooks("before_request"))
+
+
 class TestResponseHardening(IntegrationTestCase):
 	"""P2-U9 steps 5 and 8: what `helixhr.utils.set_security_headers` adds to
 	every response, and what it adds to a portal attachment."""

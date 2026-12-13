@@ -3248,6 +3248,22 @@ PORTAL_CSP_REPORT_ONLY = (
 )
 
 
+def suppress_portal_tracebacks():
+	"""`before_request` hook. Frappe puts a full Python traceback in the JSON
+	of any refused or failed call when System Settings `allow_error_traceback`
+	is on (its default) and the caller is a System User -- which every portal
+	employee is. That leaks file paths, code and exception text to a phone.
+
+	Sets Frappe's own per-request `disable_traceback` flag (the one its CSRF
+	and permission paths use) for portal API calls only. Desk keeps the site
+	setting for administrators who debug there; `preflight` warns while it is
+	on. The traceback still goes to the Error Log, not the browser.
+	"""
+	path = getattr(getattr(frappe.local, "request", None), "path", "") or ""
+	if path.startswith("/api/method/helixhr."):
+		frappe.local.flags.disable_traceback = True
+
+
 def _harden_portal_shell(response, request):
 	"""Headers only the portal's HTML shell gets: it carries the signed-in
 	user's bootstrap and a per-request nonce, so no cache may keep it, and

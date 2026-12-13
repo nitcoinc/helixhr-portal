@@ -936,6 +936,13 @@ bench --site <site> execute helixhr.preflight.run    # must show zero FAIL
 disables the per-user write rate limiter. Preflight FAILs while it is on, and
 exits non-zero, so a deploy script can gate on it.
 
+Preflight WARNs while System Settings `allow_error_traceback` is on (its
+default): Desk shows a full Python traceback to any System User whose call
+fails. Portal API calls (`/api/method/helixhr.*`) never carry one, because a
+`before_request` hook (`utils.suppress_portal_tracebacks`) switches it off for
+them. To close the Desk exposure too, untick "Show Full Error and Allow
+Reporting of Issues" in System Settings; the traceback still lands in Error Log.
+
 Preflight cannot see outside the site. These stay human sign-offs, and are
 listed in `docs/runbook.md`:
 

@@ -879,6 +879,23 @@ def check_csrf():
 	return _result("CSRF protection", PASS, "enforced on every mutation")
 
 
+def check_error_traceback():
+	"""System Settings `allow_error_traceback` (on by default) makes Frappe
+	send a full Python traceback to any System User whose call fails. Portal
+	API calls are exempted in code (`utils.suppress_portal_tracebacks`), so
+	employees never see one; this WARNs because Desk still does, and Desk
+	pages reach every System User the portal serves."""
+	if frappe.utils.cint(_system("allow_error_traceback")):
+		return _result(
+			"Error tracebacks",
+			WARN,
+			"allow_error_traceback is on -- Desk shows full tracebacks to System Users "
+			"(Desk > System Settings > untick 'Show Full Error and Allow Reporting of Issues'); "
+			"portal API calls never do",
+		)
+	return _result("Error tracebacks", PASS, "allow_error_traceback is off")
+
+
 def check_public_endpoint():
 	"""P2-U9 step 8, as far as a site can see it.
 
@@ -2189,6 +2206,7 @@ CHECKS = [
 	check_site_rate_limit,
 	check_test_mode,
 	check_csrf,
+	check_error_traceback,
 	check_public_endpoint,
 	check_hr_contact,
 	check_fixtures,

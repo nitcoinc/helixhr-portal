@@ -560,7 +560,7 @@ override_whitelisted_methods = {
 
 after_request = ["helixhr.utils.set_security_headers"]
 
-# before_request = ["helixhr.utils.before_request"]
+before_request = ["helixhr.utils.suppress_portal_tracebacks"]
 
 # Job Events
 # ----------

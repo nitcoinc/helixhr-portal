@@ -657,6 +657,13 @@ class TestPreflightP2U9(IntegrationTestCase):
 			self._with_conf("allow_tests", 0, preflight.check_test_mode)["status"], preflight.PASS
 		)
 
+	def test_error_tracebacks_on_is_a_warn_that_names_the_setting(self):
+		result = self._with_system_setting("allow_error_traceback", 1, preflight.check_error_traceback)
+		self.assertEqual(result["status"], preflight.WARN)
+		self.assertIn("allow_error_traceback", result["detail"])
+		result = self._with_system_setting("allow_error_traceback", 0, preflight.check_error_traceback)
+		self.assertEqual(result["status"], preflight.PASS)
+
 	def test_ignore_csrf_is_a_fail(self):
 		self.assertEqual(self._with_conf("ignore_csrf", 1, preflight.check_csrf)["status"], preflight.FAIL)
 		self.assertEqual(self._with_conf("ignore_csrf", 0, preflight.check_csrf)["status"], preflight.PASS)
