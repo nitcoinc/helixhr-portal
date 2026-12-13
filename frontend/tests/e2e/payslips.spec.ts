@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 // P3-U2 scenario 6 / P3-R1, P3-R2. The seeded payslip, in a real browser:
 // the list, the detail behind its own URL, and the PDF as a real GET that

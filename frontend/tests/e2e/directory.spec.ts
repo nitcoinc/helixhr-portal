@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 // P3-U8 scenario 5 / P3-R22. The employee looks their manager up by name,
 // opens the person sheet on a phone, and reaches them: the email action is a

@@ -1,4 +1,4 @@
-import { test, expect, Browser, Page } from '@playwright/test'
+import { test, expect, Browser, Page } from './fixtures'
 
 // P2-U3. The visual and asynchronous foundation, checked rather than asserted
 // in a document: one surface language, five distinguishable async states, and

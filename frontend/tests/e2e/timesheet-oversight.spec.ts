@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 // Plan 2026-10-15-002 U6 (R6, R7, R9-R11), as the HR User identity
 // (`hr-user@helixhr.test`, the `hr-user` project): All pending timesheets,

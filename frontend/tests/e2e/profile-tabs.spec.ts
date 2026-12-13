@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 // Plan 2026-09-29-001 U5. Everything HR holds, by tab, with a one-click
 // correction -- asserted against the seeded record's actual values, not

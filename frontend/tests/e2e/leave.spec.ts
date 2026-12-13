@@ -1,4 +1,4 @@
-import { test, expect, request, APIRequestContext } from '@playwright/test'
+import { test, expect, request, APIRequestContext } from './fixtures'
 
 // P2-U5. Leave, end to end: the ask sheet's server-derived preview, the
 // manager's reason on a sent-back request, and withdrawal by lifecycle.

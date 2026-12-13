@@ -1,4 +1,4 @@
-import { test, expect, Page } from '@playwright/test'
+import { test, expect, Page } from './fixtures'
 
 // P3-U3 scenario 5 / P3-R10. The Holidays page in a real browser: the seeded
 // holiday on its date tile, and a countdown that agrees with the *site's*

@@ -1,4 +1,4 @@
-import { test, expect, request, APIRequestContext, Page } from '@playwright/test'
+import { test, expect, request, APIRequestContext, Page } from './fixtures'
 
 // P2-U9 step 5: the upload policy checks the bytes, not only the name, so a
 // fixture attachment has to be a real file. One page, produced once by pypdf.

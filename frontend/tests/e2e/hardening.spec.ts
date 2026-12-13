@@ -1,4 +1,4 @@
-import { test, expect, Page } from '@playwright/test'
+import { test, expect, Page } from './fixtures'
 
 // P2-U9: the gates that are cheap enough to run on every pass.
 //
@@ -208,6 +208,38 @@ test.describe('employee', () => {
     // helixhr/utils.py::set_security_headers. The HTTPS half is a host-only
     // sign-off (docs/runbook.md) and preflight's `check_public_endpoint`.
     expect(headers['strict-transport-security']).toBeUndefined()
+  })
+
+  // The policy is Report-Only: nothing it names is blocked, so the nonce
+  // contract is asserted directly -- the header's nonce is the nonce of every
+  // script, style and preload tag in that response, and a second request gets
+  // a different one. A mismatch would show up as a violation (cspGuard in
+  // fixtures.ts) the moment the policy is enforced.
+  test('the shell carries a fresh nonce on every script, style and preload tag', async ({ request }) => {
+    const nonces: string[] = []
+    for (const path of ['/helixhr/leave', '/helixhr/leave']) {
+      const response = await request.get(path)
+      const policy = response.headers()['content-security-policy-report-only']
+      expect(policy, 'no Report-Only policy on the shell').toContain("'strict-dynamic'")
+      expect(policy).toContain("object-src 'none'")
+      const nonce = /'nonce-([^']+)'/.exec(policy)?.[1]
+      expect(nonce, 'no nonce in the policy').toBeTruthy()
+      nonces.push(nonce!)
+
+      const html = await response.text()
+      const tags = html.match(/<(?:script|style)\b[^>]*>|<link\b[^>]*rel="(?:stylesheet|modulepreload)"[^>]*>/g) || []
+      // The module entry, the CSRF script, the boot script, preloads and the stylesheet.
+      expect(tags.length).toBeGreaterThanOrEqual(5)
+      for (const tag of tags) expect(tag, `${tag} lacks the nonce`).toContain(`nonce="${nonce}"`)
+    }
+    expect(nonces[0]).not.toBe(nonces[1])
+  })
+
+  test('a Desk page keeps only the frame-ancestors policy', async ({ request }) => {
+    const response = await request.get('/app')
+    const headers = response.headers()
+    expect(headers['content-security-policy']).toBe("frame-ancestors 'none'")
+    expect(headers['content-security-policy-report-only']).toBeUndefined()
   })
 
   // ── Accessibility items carried over from U3..U8 ───────────────────────

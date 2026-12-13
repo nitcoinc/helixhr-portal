@@ -1236,8 +1236,25 @@ truncated archive are both refused. It is called from
 `api.attach_to_my_request`, which is the portal's only upload path, and again
 from `events.file_before_insert`, which is the chokepoint every other path
 goes through. The same hook function forces `Content-Disposition: attachment`
-on `/private/files/...` responses for files attached to an HR Request, so an
-uploaded document can never render in the site's own origin.
+on `/private/files/...` responses for files attached to an HR Request or a
+HelixHR Document Link, so an uploaded document can never render in the site's
+own origin, and overwrites Frappe's one-hour private `Cache-Control` with
+`private, no-store` so a shared phone holds no payslip or HR document after
+sign-out.
+
+**Portal shell policy.** On `/helixhr` HTML only, the same hook adds
+`Cache-Control: no-store` (when no proxy value is present) and a nonce-based
+`Content-Security-Policy-Report-Only` (`PORTAL_CSP_REPORT_ONLY`): scripts only
+by nonce plus `strict-dynamic`, no `eval`, no third-party origin, `object-src`
+and `base-uri` closed. `www/helixhr.py` mints one nonce per rendered page; Vite's
+`html.cspNonce` stamps it as a Jinja placeholder on every script, style and
+preload tag, and the inline CSRF and boot scripts. The e2e suite counts
+`securitypolicyviolation` events (`cspGuard` in `tests/e2e/fixtures.ts`) and
+must see zero. The policy is **Report-Only** on purpose: enforcing it waits on
+a production soak and on a decision between an `allow_guest` report receiver and
+an external collector. `style-src` keeps `'unsafe-inline'` and `img-src` allows
+`https:` because the sandboxed `srcdoc` email previews inherit the page policy;
+Desk keeps only `frame-ancestors 'none'`.
 
 **Per-user write limits.** `helixhr.utils.RATE_LIMIT_POLICY` is one table read
 by three places: `rate_limit_per_user` enforces it, `preflight.check_rate_limits`

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 // A real one-page PDF (Frappe parses PDFs on save); same bytes as
 // requests-documents.spec.ts.

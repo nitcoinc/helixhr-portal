@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 test.describe('employee', () => {
   test('a locked field offers a correction, an editable field can be saved (R8, R9, R11)', async ({

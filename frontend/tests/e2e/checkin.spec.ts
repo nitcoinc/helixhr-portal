@@ -1,4 +1,4 @@
-import { test, expect, Page } from '@playwright/test'
+import { test, expect, Page } from './fixtures'
 
 // P3-U4 scenario 8 / P3-R5, P3-R6. The punch, in a real browser with a real
 // geolocation permission.

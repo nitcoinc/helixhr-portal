@@ -1,4 +1,4 @@
-import { test, expect, request, APIRequestContext, Browser, Page } from '@playwright/test'
+import { test, expect, request, APIRequestContext, Browser, Page } from './fixtures'
 
 // Plan 2026-10-17-001 U5 (R7, KTD2, KTD13). The command palette: ⌘K / Ctrl-K
 // or "/" on a desktop, a search button on a phone. Pages and actions come

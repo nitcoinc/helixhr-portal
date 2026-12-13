@@ -1,4 +1,4 @@
-import { test, expect, Page } from '@playwright/test'
+import { test, expect, Page } from './fixtures'
 
 // P2-U5. Attendance: the Monday-first grid, and the day sheet as a real
 // overlay rather than the `fixed bottom-0` div it used to be -- opening above

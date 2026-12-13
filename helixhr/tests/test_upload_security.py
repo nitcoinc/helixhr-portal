@@ -601,6 +601,42 @@ class TestResponseHardening(IntegrationTestCase):
 		utils.set_security_headers(response=asset, request=self._Request("/helixhr/manifest.json"))
 		self.assertNotIn("Cache-Control", asset.headers)
 
+	def _shell_headers(self, path, nonce="abc123_-XYZ", mimetype="text/html"):
+		"""The headers `set_security_headers` writes for `path`, as if
+		`get_context` had minted `nonce` while rendering it."""
+		if nonce:
+			frappe.local.helixhr_csp_nonce = nonce
+		self.addCleanup(lambda: setattr(frappe.local, "helixhr_csp_nonce", None))
+		response = Response("<html></html>", mimetype=mimetype)
+		utils.set_security_headers(response=response, request=self._Request(path))
+		return response.headers
+
+	def test_the_portal_shell_gets_a_report_only_policy_carrying_its_nonce(self):
+		headers = self._shell_headers("/helixhr/leave")
+		policy = headers["Content-Security-Policy-Report-Only"]
+		self.assertIn("script-src 'nonce-abc123_-XYZ' 'strict-dynamic' 'report-sample'", policy)
+		for directive in ("object-src 'none'", "base-uri 'none'", "default-src 'self'", "connect-src 'self'"):
+			self.assertIn(directive, policy)
+		# Report-only: it must not replace the enforced header, which keeps
+		# the frame-ancestors rule on every path.
+		self.assertEqual(headers["Content-Security-Policy"], "frame-ancestors 'none'")
+
+	def test_the_policy_is_scoped_to_portal_html(self):
+		for path, mimetype in (
+			("/app/home", "text/html"),
+			("/helixhrx", "text/html"),
+			("/helixhr/manifest.json", "application/json"),
+			("/api/method/helixhr.api.get_bootstrap", "application/json"),
+		):
+			with self.subTest(path=path):
+				headers = self._shell_headers(path, mimetype=mimetype)
+				self.assertNotIn("Content-Security-Policy-Report-Only", headers)
+				self.assertEqual(headers["Content-Security-Policy"], "frame-ancestors 'none'")
+
+	def test_no_policy_is_written_without_a_nonce_to_match(self):
+		headers = self._shell_headers("/helixhr", nonce=None)
+		self.assertNotIn("Content-Security-Policy-Report-Only", headers)
+
 	def test_a_proxys_cache_control_on_the_shell_is_never_overwritten(self):
 		shell = Response("<html></html>", mimetype="text/html")
 		shell.headers["Cache-Control"] = "no-store, private"

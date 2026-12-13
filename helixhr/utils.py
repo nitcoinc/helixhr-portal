@@ -3222,20 +3222,55 @@ def set_security_headers(response=None, request=None):
 		response.headers.setdefault("Strict-Transport-Security", HSTS_HEADER)
 
 	_force_download_portal_attachment(response, request)
-	_keep_portal_shell_out_of_the_cache(response, request)
+	_harden_portal_shell(response, request)
 
 
-def _keep_portal_shell_out_of_the_cache(response, request):
-	"""The portal's HTML shell carries the signed-in user's bootstrap, so no
-	browser or proxy cache should hold it after sign-out. Frappe already
-	sends `no-store`; this only covers a proxy that drops it, and never
-	overwrites a stricter value one sets."""
+# The portal shell's script-controlling policy, sent Report-Only: a violation
+# is reported to the browser's console and its `securitypolicyviolation`
+# event (which the e2e suite counts), nothing is blocked. Enforcing it waits
+# on a production soak and a decision about a report receiver. `style-src`
+# keeps 'unsafe-inline' and `img-src` allows https because the sandboxed
+# `srcdoc` email previews inherit this policy. `frame-ancestors` is not
+# repeated: the enforced header in SECURITY_HEADERS already carries it.
+PORTAL_CSP_REPORT_ONLY = (
+	"default-src 'self'; "
+	"script-src 'nonce-{nonce}' 'strict-dynamic' 'report-sample'; "
+	"style-src 'self' 'unsafe-inline'; "
+	"img-src 'self' data: blob: https:; "
+	"font-src 'self'; "
+	"connect-src 'self'; "
+	"frame-src 'self'; "
+	"worker-src 'none'; "
+	"manifest-src 'self'; "
+	"object-src 'none'; "
+	"base-uri 'none'; "
+	"form-action 'self'"
+)
+
+
+def _harden_portal_shell(response, request):
+	"""Headers only the portal's HTML shell gets: it carries the signed-in
+	user's bootstrap and a per-request nonce, so no cache may keep it, and
+	its scripts are held to a nonce-based Content-Security-Policy.
+
+	Frappe already sends `no-store` on the shell; setting it here only covers
+	a proxy that drops it, and never overwrites a stricter value one sets.
+	Desk pages and every other response are left alone: Desk's own inline
+	bootstrap would need `'unsafe-inline'`, which defeats the policy.
+	"""
 	path = getattr(request, "path", "") or ""
 	if path != "/helixhr" and not path.startswith("/helixhr/"):
 		return
 	if (getattr(response, "mimetype", "") or "") != "text/html":
 		return
 	response.headers.setdefault("Cache-Control", "no-store")
+	# `get_context` in `www/helixhr.py` sets the nonce when it renders the
+	# page; without one there is no matching policy to write.
+	nonce = getattr(frappe.local, "helixhr_csp_nonce", None)
+	if nonce:
+		response.headers.setdefault(
+			"Content-Security-Policy-Report-Only", PORTAL_CSP_REPORT_ONLY.format(nonce=nonce)
+		)
 
 
 # Doctypes a portal user uploads files to: HR Request attachments, and the

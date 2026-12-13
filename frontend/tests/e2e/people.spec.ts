@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 // P6-U5 / P6-R1, P6-R2, P6-R13. Find a person, then read them -- HR-only,
 // the server's own gate (`resolve_admin_scope`), the same posture

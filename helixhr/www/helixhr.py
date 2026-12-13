@@ -1,3 +1,5 @@
+import secrets
+
 import frappe
 
 no_cache = 1
@@ -5,6 +7,12 @@ no_cache = 1
 
 def get_context(context):
 	context.csrf_token = frappe.sessions.get_csrf_token()
+	# One nonce per rendered page. Vite stamps `nonce="{{ csp_nonce }}"` on every
+	# script, style and preload tag of the built shell, and
+	# `helixhr.utils.set_security_headers` reads it back off `frappe.local` to
+	# write the matching Content-Security-Policy header. `no_cache` above keeps a
+	# rendered page (and its nonce) from ever being reused.
+	context.csp_nonce = frappe.local.helixhr_csp_nonce = secrets.token_urlsafe(16)
 	# The CSRF token is regenerated per request; commit now so it is
 	# actually persisted before the page (and any immediate API call
 	# the SPA makes) relies on it.

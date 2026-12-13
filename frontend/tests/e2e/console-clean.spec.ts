@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 // Plan 2026-10-17-001 U1 (R22). Every identity opens every route its own
 // bootstrap lets it reach, and no route may log a console error or throw.

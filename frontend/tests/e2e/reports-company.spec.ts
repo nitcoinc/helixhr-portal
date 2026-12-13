@@ -1,4 +1,4 @@
-import { test, expect, request, type APIRequestContext, type Page } from '@playwright/test'
+import { test, expect, request, type APIRequestContext, type Page } from './fixtures'
 
 // Plan 2026-10-14-001 U10: the Reports page offers a Company select only to
 // a caller the catalog lists more than one company for, runs one company at
