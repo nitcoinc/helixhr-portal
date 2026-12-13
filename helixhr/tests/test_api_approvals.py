@@ -3047,6 +3047,8 @@ class TestBulkApproval(IntegrationTestCase):
 		self.assertFalse(results[0]["ok"])
 		self.assertNotIn("secret", results[0]["message"])
 		self.assertTrue(results[0]["message"])
+		# A later item's rollback must not take the log row with it.
+		frappe.db.rollback()
 		after = frappe.db.count("Error Log", {"method": ["like", "Bulk approve failed%"]})
 		self.assertEqual(after, before + 1)
 

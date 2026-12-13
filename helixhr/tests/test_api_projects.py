@@ -1419,6 +1419,12 @@ class TestSetProjectMembersScope(IntegrationTestCase):
 	def _members(self):
 		return set(frappe.get_all("Project User", filters={"parent": self.project}, pluck="user"))
 
+	def test_an_unknown_employee_is_refused(self):
+		with self.assertRaises(frappe.ValidationError) as caught:
+			self._set([self.alice, "HR-EMP-NO-SUCH-PERSON"])
+		self.assertIn("isn't available", str(caught.exception))
+		self.assertEqual(self._members(), set())
+
 	def test_an_employee_of_another_company_is_refused_without_a_name(self):
 		foreign_name = frappe.db.get_value("Employee", self.foreign, "employee_name")
 		with self.assertRaises(frappe.ValidationError) as caught:

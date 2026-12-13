@@ -508,6 +508,10 @@ class TestPortalTracebackSuppression(IntegrationTestCase):
 	def test_a_portal_call_never_carries_a_traceback(self):
 		self.assertFalse(self._allowed_after("/api/method/helixhr.api.get_bootstrap"))
 
+	def test_the_versioned_api_mounts_get_the_same_answer(self):
+		for prefix in ("/api/v1", "/api/v2"):
+			self.assertFalse(self._allowed_after(f"{prefix}/method/helixhr.api.get_bootstrap"))
+
 	def test_other_calls_keep_the_site_setting(self):
 		self.assertTrue(self._allowed_after("/api/method/frappe.client.get_list"))
 		self.assertTrue(self._allowed_after("/app/home"))

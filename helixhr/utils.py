@@ -3248,6 +3248,9 @@ PORTAL_CSP_REPORT_ONLY = (
 )
 
 
+_PORTAL_API_PREFIXES = tuple(f"/api{version}/method/helixhr." for version in ("", "/v1", "/v2"))
+
+
 def suppress_portal_tracebacks():
 	"""`before_request` hook. Frappe puts a full Python traceback in the JSON
 	of any refused or failed call when System Settings `allow_error_traceback`
@@ -3260,7 +3263,8 @@ def suppress_portal_tracebacks():
 	on. The traceback still goes to the Error Log, not the browser.
 	"""
 	path = getattr(getattr(frappe.local, "request", None), "path", "") or ""
-	if path.startswith("/api/method/helixhr."):
+	# Frappe serves the same whitelisted methods under /api, /api/v1 and /api/v2.
+	if path.startswith(_PORTAL_API_PREFIXES):
 		frappe.local.flags.disable_traceback = True
 
 

@@ -8364,6 +8364,8 @@ def approve_clean_items(items):
 					reference_doctype=doctype if isinstance(doctype, str) else None,
 					reference_name=name if isinstance(name, str) else None,
 				)
+				# The next item's rollback would otherwise discard this row.
+				frappe.db.commit()
 				message = ""
 			results.append({"name": name, "ok": False, "message": message or _("This one could not be approved.")})
 	return results
@@ -11531,6 +11533,8 @@ def _render_celebration_or_throw(
 		frappe.throw(_("This template cannot be used: {0}").format(exc), title=_("Template not valid"))
 	except Exception:
 		frappe.log_error(title="Celebration template render failed")
+		# The throw rolls the request back and would take the log row with it.
+		frappe.db.commit()
 		frappe.throw(_("This template cannot be used."), title=_("Template not valid"))
 
 

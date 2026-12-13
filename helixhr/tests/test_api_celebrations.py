@@ -126,6 +126,8 @@ class TestCelebrationEndpoints(IntegrationTestCase):
 			with self.assertRaises(frappe.ValidationError) as caught:
 				preview_celebration("birthday", "Hi {{ names }}", "Cheers", company=self.company)
 		self.assertNotIn("secret", str(caught.exception))
+		# A request rolls back on the raise; the log row must survive that.
+		frappe.db.rollback()
 		after = frappe.db.count("Error Log", {"method": ["like", "Celebration template render failed%"]})
 		self.assertEqual(after, before + 1)
 
