@@ -110,6 +110,23 @@ class TestDocuments(IntegrationTestCase):
 		with self.assertRaises(frappe.PermissionError):
 			self._save(url="https://example.com/p")
 
+	def test_the_upload_dialog_options_follow_the_callers_scope(self):
+		from helixhr.api import get_document_admin_options
+
+		frappe.set_user(EMPLOYEE_USER)
+		with self.assertRaises(frappe.PermissionError):
+			get_document_admin_options()
+
+		frappe.set_user(HR_MANAGER_EMPLOYEE_USER)
+		options = get_document_admin_options()
+		self.assertEqual(options["companies"], [self.company])
+		self.assertFalse(options["allow_global"])
+
+		frappe.set_user("Administrator")
+		options = get_document_admin_options()
+		self.assertIn(OTHER_COMPANY, options["companies"])
+		self.assertTrue(options["allow_global"])
+
 	def test_edit_switches_source_and_delete_removes_the_file(self):
 		from helixhr.api import delete_document_link
 

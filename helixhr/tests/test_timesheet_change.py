@@ -359,8 +359,11 @@ class TestTimesheetChange(IntegrationTestCase):
 		company = frappe.db.get_value("Employee", self.employee_name, "company")
 		make_test_user("change-notmine@helixhr.test", company)
 		frappe.set_user("change-notmine@helixhr.test")
-		with self.assertRaises(frappe.PermissionError):
+		with self.assertRaises(frappe.DoesNotExistError) as foreign:
 			withdraw_timesheet_change(change["name"])
+		with self.assertRaises(frappe.DoesNotExistError) as missing:
+			withdraw_timesheet_change("TSC-NOPE-0001")
+		self.assertEqual(str(foreign.exception), str(missing.exception))
 		with self.assertRaises(frappe.PermissionError):
 			self._act(change["name"], "Accept", "change-notmine@helixhr.test")
 

@@ -115,6 +115,28 @@ class TestCelebrationEndpoints(IntegrationTestCase):
 			)
 			self.assertEqual(result["subject"], "Edited subject")
 
+	def test_a_non_template_render_failure_is_logged_and_not_echoed(self):
+		from unittest.mock import patch
+
+		from helixhr.api import preview_celebration
+
+		frappe.set_user(EMAIL_ADMIN_USER)
+		before = frappe.db.count("Error Log", {"method": ["like", "Celebration template render failed%"]})
+		with patch("helixhr.utils.render_celebration_email", side_effect=RuntimeError("secret internals")):
+			with self.assertRaises(frappe.ValidationError) as caught:
+				preview_celebration("birthday", "Hi {{ names }}", "Cheers", company=self.company)
+		self.assertNotIn("secret", str(caught.exception))
+		after = frappe.db.count("Error Log", {"method": ["like", "Celebration template render failed%"]})
+		self.assertEqual(after, before + 1)
+
+	def test_a_rejected_template_still_names_why(self):
+		from helixhr.api import preview_celebration
+
+		frappe.set_user(EMAIL_ADMIN_USER)
+		with self.assertRaises(frappe.ValidationError) as caught:
+			preview_celebration("birthday", "Hi {{ names.upper() }}", "Cheers", company=self.company)
+		self.assertIn("calling functions is not allowed", str(caught.exception))
+
 	def test_a_portal_admin_with_no_default_company_gets_none_and_the_choice(self):
 		"""On a multi-company site an editor with no Employee record has no
 		company to default to -- the setup answers with `company: None` plus

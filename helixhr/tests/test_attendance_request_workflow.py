@@ -1054,10 +1054,21 @@ class TestAttendanceRequestWorkflow(IntegrationTestCase):
 		make_test_user(OTHER_MANAGER_USER, self.company)
 		name = self._pending_manager()
 		frappe.set_user(OTHER_MANAGER_USER)
-		with self.assertRaises(frappe.PermissionError):
+		with self.assertRaises(frappe.DoesNotExistError) as foreign:
 			withdraw_my_attendance_request(name)
-		with self.assertRaises(frappe.PermissionError):
+		with self.assertRaises(frappe.DoesNotExistError) as missing:
+			withdraw_my_attendance_request("HR-ARQ-NOPE-0001")
+		self.assertEqual(str(foreign.exception), str(missing.exception))
+		with self.assertRaises(frappe.DoesNotExistError) as foreign:
 			get_my_attendance_request(name)
+		with self.assertRaises(frappe.DoesNotExistError) as missing:
+			get_my_attendance_request("HR-ARQ-NOPE-0001")
+		self.assertEqual(str(foreign.exception), str(missing.exception))
+		with self.assertRaises(frappe.DoesNotExistError) as foreign:
+			send_my_attendance_request(name)
+		with self.assertRaises(frappe.DoesNotExistError) as missing:
+			send_my_attendance_request("HR-ARQ-NOPE-0001")
+		self.assertEqual(str(foreign.exception), str(missing.exception))
 
 	# --- scenario 9: cancel ------------------------------------------------------------------------
 

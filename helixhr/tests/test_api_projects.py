@@ -1382,6 +1382,87 @@ class TestAddProjectMembers(IntegrationTestCase):
 # --- plan 2026-11-01-001 U3: several departments, covered people skipped -----
 
 
+class TestSetProjectMembersScope(IntegrationTestCase):
+	"""`set_project_members` holds the same scope and Active rule as
+	`add_project_members` for the people a call would add, and its refusals
+	name no one outside the caller's reach."""
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.company = ensure_test_company()
+		self.other_company = ensure_baseline_company()
+		self.dm_employee, self.dm_user = make_test_delivery_manager()
+		frappe.cache.delete(f"helixhr:rate-limit:set_project_members:{self.dm_user}")
+
+		self.alice = make_test_user("sec1-alice@helixhr.test", self.company)
+		self.foreign = make_test_user("sec1-foreign@helixhr.test", self.other_company)
+		self.left = make_test_user(
+			"sec1-left@helixhr.test", self.company, status="Left", relieving_date="2021-01-01"
+		)
+		self.no_login = _make_employee_without_user(self.company, "_Test Sec1 No Login")
+		self.foreign_no_login = _make_employee_without_user(self.other_company, "_Test Sec1 Foreign Orphan")
+		self.project = make_test_project(self.company, "_Test Sec1 Project")
+		frappe.db.delete("Project User", {"parent": self.project})
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def _set(self, employees):
+		from helixhr.api import set_project_members
+
+		frappe.set_user(self.dm_user)
+		try:
+			return set_project_members(self.project, employees)
+		finally:
+			frappe.set_user("Administrator")
+
+	def _members(self):
+		return set(frappe.get_all("Project User", filters={"parent": self.project}, pluck="user"))
+
+	def test_an_employee_of_another_company_is_refused_without_a_name(self):
+		foreign_name = frappe.db.get_value("Employee", self.foreign, "employee_name")
+		with self.assertRaises(frappe.ValidationError) as caught:
+			self._set([self.alice, self.foreign])
+		self.assertNotIn(foreign_name, str(caught.exception))
+		self.assertEqual(self._members(), set())
+
+	def test_a_left_employee_is_refused(self):
+		with self.assertRaises(frappe.ValidationError):
+			self._set([self.left])
+		self.assertEqual(self._members(), set())
+
+	def test_a_foreign_employee_with_no_login_is_refused_without_a_name(self):
+		name = frappe.db.get_value("Employee", self.foreign_no_login, "employee_name")
+		with self.assertRaises(frappe.ValidationError) as caught:
+			self._set([self.foreign_no_login])
+		self.assertNotIn(name, str(caught.exception))
+
+	def test_an_in_scope_employee_with_no_login_is_refused_and_named(self):
+		name = frappe.db.get_value("Employee", self.no_login, "employee_name")
+		with self.assertRaises(frappe.ValidationError) as caught:
+			self._set([self.no_login])
+		self.assertIn(name, str(caught.exception))
+
+	def test_an_existing_out_of_scope_member_is_kept(self):
+		# Desk may have added them; the replace must not refuse to keep them.
+		foreign_user = frappe.db.get_value("Employee", self.foreign, "user_id")
+		frappe.get_doc(
+			{
+				"doctype": "Project User",
+				"parent": self.project,
+				"parenttype": "Project",
+				"parentfield": "users",
+				"idx": 1,
+				"user": foreign_user,
+				"welcome_email_sent": 1,
+			}
+		).db_insert()
+
+		self._set([self.foreign, self.alice])
+
+		self.assertEqual(self._members(), {foreign_user, frappe.db.get_value("Employee", self.alice, "user_id")})
+
+
 class TestAddProjectMembersDepartmentsAndCovered(IntegrationTestCase):
 	"""`add_project_members`'s ``departments`` list and its "can already book"
 	skip (plan 2026-11-01-001 U3, R4-R6). Departments and people are this
