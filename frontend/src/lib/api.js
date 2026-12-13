@@ -1,4 +1,5 @@
 import { frappeRequest } from 'frappe-ui'
+import { clearViewerStorage } from './viewerStorage'
 
 // frappe-ui's own `error.status` reads a property off the *body text
 // string*, not the Response (see frappe-ui/src/utils/frappeRequest.js),
@@ -213,6 +214,9 @@ let redirecting = false
 function redirectToLogin() {
   if (redirecting) return
   redirecting = true
+  // An expired session is the same hand-over as a sign-out: the next person
+  // at this browser starts with none of this account's recents.
+  clearViewerStorage()
   // `redirect-to` is what preserves the destination through the login form:
   // Frappe's login page sends the user back here afterwards, and the full
   // portal path (including any exact-record route, P2-R12) is in it.

@@ -1,4 +1,4 @@
-import { test, expect, Page } from './fixtures'
+import { test, expect, request, Page } from './fixtures'
 
 // P2-U9: the gates that are cheap enough to run on every pass.
 //
@@ -240,6 +240,39 @@ test.describe('employee', () => {
     const headers = response.headers()
     expect(headers['content-security-policy']).toBe("frame-ancestors 'none'")
     expect(headers['content-security-policy-report-only']).toBeUndefined()
+  })
+
+  // A second tab keeps the signed-out user's pages on screen (and in bfcache)
+  // until some call happens to fail; the BroadcastChannel in lib/session.js
+  // sends it to sign-in as soon as the first tab signs out. A session of its
+  // own, because signing out kills the one the suite shares.
+  test('signing out in one tab sends every other tab to sign-in', async ({ page }) => {
+    const api = await request.newContext({
+      baseURL: process.env.BASE_URL || 'http://localhost:8000',
+      extraHTTPHeaders: { Host: process.env.SITE_HOST || 'test_site' },
+    })
+    const login = await api.post('/api/method/login', {
+      form: {
+        usr: 'employee@helixhr.test',
+        pwd: process.env.TEST_USER_PASSWORD || 'Helixhr-Test-Fixture-2026!',
+      },
+    })
+    expect(login.ok()).toBeTruthy()
+    const state = await api.storageState()
+    await api.dispose()
+    const context = page.context()
+    await context.clearCookies()
+    await context.addCookies(state.cookies)
+
+    const other = await context.newPage()
+    for (const tab of [page, other]) {
+      await tab.setViewportSize({ width: 1440, height: 900 })
+      await tab.goto('/helixhr')
+      await expect(tab.getByRole('heading', { level: 1 })).toBeVisible()
+    }
+
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await other.waitForURL(/\/login/, { timeout: 2000 })
   })
 
   // ── Accessibility items carried over from U3..U8 ───────────────────────

@@ -147,6 +147,7 @@ const decoder = typeof document === 'undefined' ? null : document.createElement(
 function quote(row) {
   const body = row.description || row.email_content
   if (!body || !decoder) return ''
+  // eslint-disable-next-line no-restricted-properties -- a detached <textarea> only decodes entities: its content is RCDATA, so no element is ever built or run.
   decoder.innerHTML = String(body).replace(/<[^>]*>/g, ' ')
   return decoder.value.replace(/\s+/g, ' ').trim()
 }
