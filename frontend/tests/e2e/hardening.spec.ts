@@ -202,6 +202,8 @@ test.describe('employee', () => {
     expect(headers['content-security-policy']).toContain("frame-ancestors 'none'")
     expect(headers['referrer-policy']).toBeTruthy()
     expect(headers['permissions-policy']).toBeTruthy()
+    // The shell carries the signed-in bootstrap; no cache may keep it.
+    expect(headers['cache-control']).toContain('no-store')
     // HSTS is deliberately absent over plain HTTP -- see
     // helixhr/utils.py::set_security_headers. The HTTPS half is a host-only
     // sign-off (docs/runbook.md) and preflight's `check_public_endpoint`.

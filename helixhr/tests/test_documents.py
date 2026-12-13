@@ -127,6 +127,26 @@ class TestDocuments(IntegrationTestCase):
 		self.assertIn(OTHER_COMPANY, options["companies"])
 		self.assertTrue(options["allow_global"])
 
+	def test_a_document_link_file_is_served_as_a_download_that_is_not_cached(self):
+		from werkzeug.wrappers import Response
+
+		from helixhr import utils
+
+		class _Request:
+			def __init__(self, path):
+				self.path = path
+				self.scheme = "http"
+
+		frappe.set_user(HR_MANAGER_EMPLOYEE_USER)
+		for name, content in (("policy.pdf", SAFE_PDF), ("sheet.xlsx", _ooxml("xl/workbook.xml"))):
+			row = self._save(file=(name, content), title=f"P-Docs {name}")
+			response = Response("ok")
+			response.headers["Cache-Control"] = "private,max-age=3600,stale-while-revalidate=86400"
+			utils.set_security_headers(response=response, request=_Request(row.file))
+			with self.subTest(file=name):
+				self.assertIn("attachment", response.headers["Content-Disposition"])
+				self.assertEqual(response.headers["Cache-Control"], "private, no-store")
+
 	def test_edit_switches_source_and_delete_removes_the_file(self):
 		from helixhr.api import delete_document_link
 

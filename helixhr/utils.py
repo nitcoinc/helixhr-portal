@@ -3222,18 +3222,43 @@ def set_security_headers(response=None, request=None):
 		response.headers.setdefault("Strict-Transport-Security", HSTS_HEADER)
 
 	_force_download_portal_attachment(response, request)
+	_keep_portal_shell_out_of_the_cache(response, request)
+
+
+def _keep_portal_shell_out_of_the_cache(response, request):
+	"""The portal's HTML shell carries the signed-in user's bootstrap, so no
+	browser or proxy cache should hold it after sign-out. Frappe already
+	sends `no-store`; this only covers a proxy that drops it, and never
+	overwrites a stricter value one sets."""
+	path = getattr(request, "path", "") or ""
+	if path != "/helixhr" and not path.startswith("/helixhr/"):
+		return
+	if (getattr(response, "mimetype", "") or "") != "text/html":
+		return
+	response.headers.setdefault("Cache-Control", "no-store")
+
+
+# Doctypes a portal user uploads files to: HR Request attachments, and the
+# HR documents everyone in scope opens. Both are served as downloads that
+# no cache keeps.
+PORTAL_ATTACHMENT_DOCTYPES = frozenset({"HR Request", "HelixHR Document Link"})
 
 
 def _force_download_portal_attachment(response, request):
-	"""A file an employee uploaded through the portal is a document to keep,
-	never a page to render: served inline from the site's own origin, a
-	crafted file would run in the site's security context.
+	"""A file the portal serves from `/private/files/` -- an HR Request
+	attachment or an HR document -- is a document to keep, never a page to
+	render: served inline from the site's own origin, a crafted file would
+	run in the site's security context. It is also never cached: Frappe's
+	`send_private_file` has already allowed the browser to keep it for an
+	hour, and a shared phone must not hold a payslip or a medical note after
+	sign-out, so this *overwrites* that `Cache-Control` with
+	`private, no-store`.
 
-	Scoped to files attached to HR Request -- the only doctype the portal
-	uploads to -- so Desk's own inline previews of everything else are
-	untouched. Frappe's `FORCE_DOWNLOAD_EXTENSIONS` already covers SVG,
-	HTML and XML for every site; the upload policy refuses those outright,
-	and this covers the five types that policy does allow.
+	Scoped to files attached to `PORTAL_ATTACHMENT_DOCTYPES` so Desk's own
+	inline previews and cache rules for everything else are untouched.
+	Frappe's `FORCE_DOWNLOAD_EXTENSIONS` already covers SVG, HTML and XML for
+	every site; the upload policy refuses those outright, and this covers
+	the types that policy does allow.
 	"""
 	path = getattr(request, "path", "") or ""
 	if not path.startswith("/private/files/"):
@@ -3243,17 +3268,18 @@ def _force_download_portal_attachment(response, request):
 		# return: Frappe reuses one `file_url` across rows with identical
 		# content, so two employees uploading the same PDF share it and a
 		# single-row read can answer with somebody else's attachment. Any
-		# row saying HR Request is enough to force the download.
+		# row saying a portal doctype is enough to force the download.
 		attached = frappe.get_all("File", filters={"file_url": path}, pluck="attached_to_doctype")
 	except Exception:
 		# after_request runs outside the request's own error handling; a
 		# lookup failure must never replace a served file with a 500.
 		return
-	if "HR Request" not in attached:
+	if not PORTAL_ATTACHMENT_DOCTYPES.intersection(attached):
 		return
 
 	filename = os.path.basename(path)
 	response.headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(filename)}"
+	response.headers["Cache-Control"] = "private, no-store"
 
 
 @contextmanager

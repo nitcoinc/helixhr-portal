@@ -528,9 +528,14 @@ class TestResponseHardening(IntegrationTestCase):
 		frappe.local.request = None
 		frappe.set_user("Administrator")
 
+		# Frappe's `send_private_file` has already told the browser to keep a
+		# private file for an hour; a portal attachment must not outlive the
+		# session that opened it.
 		response = Response("ok")
+		response.headers["Cache-Control"] = "private,max-age=3600,stale-while-revalidate=86400"
 		utils.set_security_headers(response=response, request=self._Request(attached["file_url"]))
 		self.assertIn("attachment", response.headers["Content-Disposition"])
+		self.assertEqual(response.headers["Cache-Control"], "private, no-store")
 
 	def test_a_file_url_shared_with_another_doctype_is_still_a_download(self):
 		"""Frappe reuses one `file_url` across File rows with identical
@@ -574,7 +579,30 @@ class TestResponseHardening(IntegrationTestCase):
 
 	def test_an_unrelated_private_file_keeps_its_own_disposition(self):
 		response = Response("ok")
+		response.headers["Cache-Control"] = "private,max-age=3600,stale-while-revalidate=86400"
 		utils.set_security_headers(
 			response=response, request=self._Request("/private/files/not-a-portal-file.png")
 		)
 		self.assertNotIn("Content-Disposition", response.headers)
+		self.assertEqual(
+			response.headers["Cache-Control"], "private,max-age=3600,stale-while-revalidate=86400"
+		)
+
+	def test_the_portal_shell_is_never_stored_but_a_desk_page_is_left_alone(self):
+		shell = Response("<html></html>", mimetype="text/html")
+		utils.set_security_headers(response=shell, request=self._Request("/helixhr/leave"))
+		self.assertEqual(shell.headers["Cache-Control"], "no-store")
+
+		desk = Response("<html></html>", mimetype="text/html")
+		utils.set_security_headers(response=desk, request=self._Request("/app/home"))
+		self.assertNotIn("Cache-Control", desk.headers)
+
+		asset = Response("{}", mimetype="application/json")
+		utils.set_security_headers(response=asset, request=self._Request("/helixhr/manifest.json"))
+		self.assertNotIn("Cache-Control", asset.headers)
+
+	def test_a_proxys_cache_control_on_the_shell_is_never_overwritten(self):
+		shell = Response("<html></html>", mimetype="text/html")
+		shell.headers["Cache-Control"] = "no-store, private"
+		utils.set_security_headers(response=shell, request=self._Request("/helixhr"))
+		self.assertEqual(shell.headers["Cache-Control"], "no-store, private")
