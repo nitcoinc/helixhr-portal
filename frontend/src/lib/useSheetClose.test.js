@@ -92,6 +92,16 @@ describe('useSheetClose', () => {
     expect(sheet.confirming.value).toBe(false)
   })
 
+  it('counts a second Escape that arrives before the timer as a new one', () => {
+    const { sheet } = setup({ dirty: true })
+    sheet.onUpdate(false)
+    expect(sheet.confirming.value).toBe(true)
+    // The next key press is seen in the capture phase before the dialog handles it.
+    listeners.keydown()
+    sheet.onUpdate(false)
+    expect(sheet.confirming.value).toBe(false)
+  })
+
   it('does not re-prompt when the doubled request follows a Keep', async () => {
     const { sheet } = setup({ dirty: true })
     sheet.requestClose()
@@ -178,5 +188,7 @@ describe('useSheetClose', () => {
     const { scope } = setup()
     scope.stop()
     expect(listeners.focusin).toBeUndefined()
+    expect(listeners.keydown).toBeUndefined()
+    expect(listeners.click).toBeUndefined()
   })
 })

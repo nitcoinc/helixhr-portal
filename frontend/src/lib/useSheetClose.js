@@ -25,7 +25,10 @@ export function useSheetClose({ open, dirty = () => false }) {
   let settling = false
 
   // frappe-ui reports one Escape or one close click twice (reka's dismiss and
-  // its own handler), so a second request in the same task is the same one.
+  // its own handler), so a second request before the next input event is the
+  // same one. A timer alone is not enough: a second key press that is already
+  // queued runs before a zero-delay timer, so each new key press or click
+  // (seen first, in the capture phase) also ends the window.
   function settle() {
     settling = true
     setTimeout(() => {
@@ -76,9 +79,16 @@ export function useSheetClose({ open, dirty = () => false }) {
         lastField = target
       }
     }
+    const onNewInput = () => {
+      settling = false
+    }
     document.addEventListener('focusin', onFocusIn)
+    document.addEventListener('keydown', onNewInput, true)
+    document.addEventListener('click', onNewInput, true)
     onScopeDispose(() => {
       document.removeEventListener('focusin', onFocusIn)
+      document.removeEventListener('keydown', onNewInput, true)
+      document.removeEventListener('click', onNewInput, true)
     })
   }
 
