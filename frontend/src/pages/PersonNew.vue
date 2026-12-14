@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { createResource, Button } from 'frappe-ui'
 import PageHeader from '@/components/PageHeader.vue'
@@ -7,6 +7,7 @@ import AsyncState from '@/components/AsyncState.vue'
 import { today } from '@/lib/dates'
 import { notify } from '@/lib/notify'
 import { FALLBACK_ERROR, toPlainMessage } from '@/lib/errorMap'
+import { useFieldErrors } from '@/lib/fieldErrors'
 
 // Plan 2026-10-22-001 U4 (R1, R3, R4, R7, R18). HR adds a person, and
 // their login, on one screen.
@@ -62,27 +63,21 @@ const REQUIRED = {
   company: 'Choose the company they join.',
   date_of_joining: 'Enter their joining date.',
 }
-const errors = reactive({})
+const { errors, count: errorCount, errorId, attrs: fieldAttrs, set, reset, clearOnChange, focusFirst } =
+  useFieldErrors('new-person')
 const formError = ref('')
-const errorCount = computed(() => Object.values(errors).filter(Boolean).length)
+for (const field of [...Object.keys(REQUIRED), 'company_email']) clearOnChange(field, () => form[field])
+clearOnChange('company_email', createLogin)
 
 function validate() {
-  for (const key of Object.keys(errors)) delete errors[key]
+  reset()
   for (const [field, message] of Object.entries(REQUIRED)) {
-    if (!form[field].trim()) errors[field] = message
+    if (!form[field].trim()) set(field, message)
   }
   if (createLogin.value && !form.company_email.trim()) {
-    errors.company_email = 'Add a company email to create a login, or turn off Create login now.'
+    set('company_email', 'Add a company email to create a login, or turn off Create login now.')
   }
   return errorCount.value === 0
-}
-
-function fieldAttrs(field) {
-  return {
-    id: `new-person-${field}`,
-    'aria-invalid': errors[field] ? 'true' : undefined,
-    'aria-describedby': errors[field] ? `new-person-${field}-error` : undefined,
-  }
 }
 
 const WELCOME_TEXT = {
@@ -107,9 +102,9 @@ function announce(result) {
 
 async function submit() {
   formError.value = ''
+  if (createEmployee.loading) return
   if (!validate()) {
-    await nextTick()
-    document.querySelector('[aria-invalid="true"]')?.focus()
+    await focusFirst()
     return
   }
   try {
@@ -177,6 +172,7 @@ const errorClass = 'mt-1 text-sm text-ink-red-4'
               <input
                 v-bind="fieldAttrs('first_name')"
                 v-model="form.first_name"
+                aria-required="true"
                 type="text"
                 autocomplete="off"
                 maxlength="140"
@@ -184,7 +180,7 @@ const errorClass = 'mt-1 text-sm text-ink-red-4'
               >
               <p
                 v-if="errors.first_name"
-                id="new-person-first_name-error"
+                :id="errorId('first_name')"
                 :class="errorClass"
               >
                 {{ errors.first_name }}
@@ -212,6 +208,7 @@ const errorClass = 'mt-1 text-sm text-ink-red-4'
               <select
                 v-bind="fieldAttrs('gender')"
                 v-model="form.gender"
+                aria-required="true"
                 :class="inputClass"
               >
                 <option value="">
@@ -227,7 +224,7 @@ const errorClass = 'mt-1 text-sm text-ink-red-4'
               </select>
               <p
                 v-if="errors.gender"
-                id="new-person-gender-error"
+                :id="errorId('gender')"
                 :class="errorClass"
               >
                 {{ errors.gender }}
@@ -241,13 +238,14 @@ const errorClass = 'mt-1 text-sm text-ink-red-4'
               <input
                 v-bind="fieldAttrs('date_of_birth')"
                 v-model="form.date_of_birth"
+                aria-required="true"
                 type="date"
                 :max="today()"
                 :class="inputClass"
               >
               <p
                 v-if="errors.date_of_birth"
-                id="new-person-date_of_birth-error"
+                :id="errorId('date_of_birth')"
                 :class="errorClass"
               >
                 {{ errors.date_of_birth }}
@@ -269,6 +267,7 @@ const errorClass = 'mt-1 text-sm text-ink-red-4'
               <select
                 v-bind="fieldAttrs('company')"
                 v-model="form.company"
+                aria-required="true"
                 :class="inputClass"
               >
                 <option value="">
@@ -284,7 +283,7 @@ const errorClass = 'mt-1 text-sm text-ink-red-4'
               </select>
               <p
                 v-if="errors.company"
-                id="new-person-company-error"
+                :id="errorId('company')"
                 :class="errorClass"
               >
                 {{ errors.company }}
@@ -298,12 +297,13 @@ const errorClass = 'mt-1 text-sm text-ink-red-4'
               <input
                 v-bind="fieldAttrs('date_of_joining')"
                 v-model="form.date_of_joining"
+                aria-required="true"
                 type="date"
                 :class="inputClass"
               >
               <p
                 v-if="errors.date_of_joining"
-                id="new-person-date_of_joining-error"
+                :id="errorId('date_of_joining')"
                 :class="errorClass"
               >
                 {{ errors.date_of_joining }}
@@ -403,6 +403,7 @@ const errorClass = 'mt-1 text-sm text-ink-red-4'
               <input
                 v-bind="fieldAttrs('company_email')"
                 v-model="form.company_email"
+                :aria-required="createLogin ? 'true' : undefined"
                 type="email"
                 autocomplete="off"
                 maxlength="140"
@@ -410,7 +411,7 @@ const errorClass = 'mt-1 text-sm text-ink-red-4'
               >
               <p
                 v-if="errors.company_email"
-                id="new-person-company_email-error"
+                :id="errorId('company_email')"
                 :class="errorClass"
               >
                 {{ errors.company_email }}
@@ -443,9 +444,10 @@ const errorClass = 'mt-1 text-sm text-ink-red-4'
           type="submit"
           variant="solid"
           theme="blue"
-          :loading="createEmployee.loading"
+          :aria-disabled="createEmployee.loading ? 'true' : undefined"
+          :aria-busy="createEmployee.loading ? 'true' : undefined"
         >
-          Add employee
+          {{ createEmployee.loading ? 'Adding…' : 'Add employee' }}
         </Button>
       </form>
     </AsyncState>

@@ -12,6 +12,7 @@
 import { computed, nextTick, ref, toRef, watch } from 'vue'
 import { createResource, Button } from 'frappe-ui'
 import SearchField from '@/components/SearchField.vue'
+import { useFieldErrors } from '@/lib/fieldErrors'
 import { TASK_PASTE_LIMIT, parseTaskLines } from '@/lib/projects'
 import { useProjectPane } from '@/lib/useProjectPane'
 
@@ -40,10 +41,15 @@ const addTasks = createResource({ url: 'helixhr.api.add_tasks', method: 'POST' }
 
 const parsedTasks = computed(() => parseTaskLines(newTasks.value))
 const tooManyTasks = computed(() => parsedTasks.value.total > TASK_PASTE_LIMIT)
+const tooManyMessage = computed(
+  () => `That is ${parsedTasks.value.total} lines. Add at most ${TASK_PASTE_LIMIT} at a time.`,
+)
 const addTaskLabel = computed(() => {
   const count = parsedTasks.value.subjects.length
   return count > 1 ? `Add ${count} tasks` : 'Add task'
 })
+const { errors, errorId, set, reset: resetErrors, clearOnChange } = useFieldErrors('project-tasks')
+clearOnChange('tasks', newTasks)
 
 async function openForm() {
   formOpen.value = true
@@ -66,10 +72,17 @@ function toggleForm() {
 
 /** One `add_tasks` call for every line (R4): all of them land, or none. */
 async function submitTasks() {
+  if (addTasks.loading) return
   addError.value = ''
   taskNotice.value = ''
+  resetErrors()
   const { subjects, duplicates } = parsedTasks.value
-  if (!subjects.length || tooManyTasks.value) return
+  if (!subjects.length || tooManyTasks.value) {
+    // The one field is the one thing to fix, so focus stays on it.
+    set('tasks', tooManyTasks.value ? tooManyMessage.value : 'Add at least one task, one per line.')
+    taskInput.value?.focus()
+    return
+  }
   const project = props.project
   try {
     const response = await addTasks.submit({ project, subjects })
@@ -187,6 +200,7 @@ watch(
       v-show="formOpen"
       id="project-new-task-form"
       class="mt-3 space-y-2"
+      novalidate
       @submit.prevent="submitTasks"
       @keydown.esc.prevent="closeForm"
     >
@@ -202,7 +216,11 @@ watch(
         v-model="newTasks"
         rows="3"
         placeholder="New task"
-        aria-describedby="project-new-tasks-hint"
+        aria-required="true"
+        :aria-invalid="errors.tasks || tooManyTasks ? 'true' : 'false'"
+        :aria-describedby="
+          errors.tasks || tooManyTasks ? `project-new-tasks-hint ${errorId('tasks')}` : 'project-new-tasks-hint'
+        "
         class="block w-full rounded-md border border-outline-gray-2 bg-surface-white px-2.5 py-1.5 text-sm text-ink-gray-8"
         @keydown.enter.exact.prevent="submitTasks"
       />
@@ -213,11 +231,12 @@ watch(
         One task per line; paste up to {{ TASK_PASTE_LIMIT }} at once. Shift+Enter starts a new line.
       </p>
       <p
-        v-if="tooManyTasks"
+        v-if="errors.tasks || tooManyTasks"
+        :id="errorId('tasks')"
         class="text-sm text-ink-red-4"
         role="alert"
       >
-        That is {{ parsedTasks.total }} lines. Add at most {{ TASK_PASTE_LIMIT }} at a time.
+        {{ tooManyTasks ? tooManyMessage : errors.tasks }}
       </p>
       <p
         v-if="addError"
@@ -232,10 +251,10 @@ watch(
           variant="solid"
           theme="blue"
           class="min-h-11"
-          :loading="addTasks.loading"
-          :disabled="!parsedTasks.subjects.length || tooManyTasks"
+          :aria-disabled="addTasks.loading ? 'true' : undefined"
+          :aria-busy="addTasks.loading ? 'true' : undefined"
         >
-          {{ addTaskLabel }}
+          {{ addTasks.loading ? 'Adding…' : addTaskLabel }}
         </Button>
         <Button
           type="button"

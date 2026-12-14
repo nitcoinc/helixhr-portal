@@ -279,6 +279,10 @@ const acting = ref('') // the one item in flight, by record name
 const actionError = ref('')
 const reason = ref('')
 const reasonError = ref('')
+// Typing is fixing it: the message goes, and the next empty press says it again.
+watch(reason, () => {
+  reasonError.value = ''
+})
 
 // P4-U4 / P5-U11. Which of the three reason-bearing outcomes the one reason
 // surface is currently armed for: '' (closed), 'Send Back', 'Reject' or
@@ -444,6 +448,8 @@ async function decide(action, { confirmed = false } = {}) {
     comment = reason.value.trim()
     if (!comment) {
       reasonError.value = reasonCopy.value.missing
+      await nextTick()
+      document.querySelector('[data-testid="decision-reason"] textarea')?.focus()
       return
     }
   } else if (action === 'Send to HR') {

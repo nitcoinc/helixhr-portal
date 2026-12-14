@@ -2,6 +2,7 @@
 import { computed, ref, useId, watch } from 'vue'
 import { Button, Dialog } from 'frappe-ui'
 import { REASON_MAX, needsReason, reasonValid } from '@/lib/accessProfiles'
+import { useFieldErrors } from '@/lib/fieldErrors'
 
 // Plan 2026-10-19-001 U7 (R15, R22): the review step before a save. Gains
 // and losses in words, a "High risk" word on every high-risk line, and one
@@ -27,10 +28,16 @@ const open = computed({
   set: (value) => emit('update:modelValue', value),
 })
 const reason = ref('')
+const formEl = ref(null)
+const { errors, errorId, set, reset, clearOnChange, focusFirst } = useFieldErrors(`${id}-review`)
+clearOnChange('reason', reason)
 watch(
   () => props.modelValue,
   (value) => {
-    if (value) reason.value = ''
+    if (value) {
+      reason.value = ''
+      reset()
+    }
   },
 )
 
@@ -38,8 +45,18 @@ const required = computed(() => needsReason(props.diff))
 const valid = computed(() => reasonValid(props.diff, reason.value))
 const tooLong = computed(() => reason.value.trim().length > REASON_MAX)
 
-function confirm() {
-  if (!valid.value || props.busy || props.stale) return
+// Confirm stays pressable and names what the reason lacks; a save in flight
+// or a stale one (Reload is the way out) ignores the press.
+async function confirm() {
+  if (props.busy || props.stale) return
+  if (!valid.value) {
+    set(
+      'reason',
+      tooLong.value ? `Keep the reason to ${REASON_MAX} characters or fewer.` : 'Give a reason for the high-risk access.',
+    )
+    await focusFirst(formEl)
+    return
+  }
   emit('confirm', reason.value.trim())
 }
 </script>
@@ -51,7 +68,9 @@ function confirm() {
   >
     <template #body-content>
       <form
+        ref="formEl"
         class="space-y-4"
+        novalidate
         data-testid="access-review-dialog"
         @submit.prevent="confirm"
       >
@@ -106,7 +125,8 @@ function confirm() {
             rows="3"
             :maxlength="REASON_MAX"
             :aria-required="required ? 'true' : undefined"
-            :aria-describedby="`${id}-reason-help`"
+            :aria-invalid="errors.reason ? 'true' : 'false'"
+            :aria-describedby="errors.reason ? `${id}-reason-help ${errorId('reason')}` : `${id}-reason-help`"
             class="block w-full rounded-md border border-outline-gray-2 bg-surface-white px-2.5 py-1.5 text-sm text-ink-gray-8"
             data-testid="access-reason"
           />
@@ -117,6 +137,13 @@ function confirm() {
           >
             {{ required ? 'System Managers and Manage access holders are told, with this reason.' : 'Shown in this person\'s access history.' }}
             {{ reason.trim().length }}/{{ REASON_MAX }}
+          </p>
+          <p
+            v-if="errors.reason"
+            :id="errorId('reason')"
+            class="mt-1 text-sm text-ink-red-4"
+          >
+            {{ errors.reason }}
           </p>
         </div>
 
@@ -152,11 +179,11 @@ function confirm() {
             theme="blue"
             type="submit"
             class="min-h-11"
-            :loading="busy"
-            :disabled="!valid || busy || stale"
+            :aria-disabled="busy || stale ? 'true' : undefined"
+            :aria-busy="busy ? 'true' : undefined"
             data-testid="access-confirm"
           >
-            Confirm
+            {{ busy ? 'Saving…' : 'Confirm' }}
           </Button>
           <Button
             variant="subtle"

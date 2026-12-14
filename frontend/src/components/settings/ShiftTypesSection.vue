@@ -1,6 +1,7 @@
 <script setup>
 import { reactive, ref } from 'vue'
 import { createResource, FormControl, Button } from 'frappe-ui'
+import { useFieldErrors } from '@/lib/fieldErrors'
 
 // P5-KTD12: name, start time, end time, and the check-in/check-out window
 // (both stored as minutes on Shift Type -- HRMS's own field shape).
@@ -18,6 +19,12 @@ const form = reactive({
   allow_check_out_after_shift_end_time: 0,
 })
 const formError = ref('')
+const formEl = ref(null)
+const { count, summary, errors, errorId, aria, ensure, reset: resetErrors, clearOnChange, focusFirst } =
+  useFieldErrors('shift-type')
+clearOnChange('name', () => form.name)
+clearOnChange('start_time', () => form.start_time)
+clearOnChange('end_time', () => form.end_time)
 
 function startCreate() {
   editing.value = '__new__'
@@ -29,6 +36,7 @@ function startCreate() {
     allow_check_out_after_shift_end_time: 0,
   })
   formError.value = ''
+  resetErrors()
 }
 
 function startEdit(row) {
@@ -41,6 +49,7 @@ function startEdit(row) {
     allow_check_out_after_shift_end_time: row.allow_check_out_after_shift_end_time || 0,
   })
   formError.value = ''
+  resetErrors()
 }
 
 function cancel() {
@@ -51,8 +60,17 @@ function cancel() {
 const save = createResource({ url: 'helixhr.api.save_shift_type', method: 'POST' })
 
 async function submit() {
+  if (save.loading) return
   formError.value = ''
   const isNew = editing.value === '__new__'
+  resetErrors()
+  if (isNew) ensure('name', form.name, 'Give the shift a name.')
+  ensure('start_time', form.start_time, 'Choose the start time.')
+  ensure('end_time', form.end_time, 'Choose the end time.')
+  if (count.value) {
+    await focusFirst(formEl)
+    return
+  }
   try {
     await save.submit({
       name: isNew ? form.name : editing.value,
@@ -113,27 +131,70 @@ async function submit() {
       </p>
     </div>
 
-    <div
+    <form
       v-if="editing"
+      ref="formEl"
       class="surface-card elev-1 space-y-4 p-4"
+      novalidate
       data-testid="settings-shift-type-form"
+      @submit.prevent="submit"
     >
-      <FormControl
-        v-model="form.name"
-        label="Name"
-        :disabled="editing !== '__new__'"
-      />
+      <p
+        v-if="summary"
+        class="surface-alert p-3 text-sm"
+        role="alert"
+      >
+        {{ summary }}
+      </p>
+      <div>
+        <FormControl
+          v-model="form.name"
+          label="Name"
+          :disabled="editing !== '__new__'"
+          :required="editing === '__new__'"
+          v-bind="aria('name')"
+        />
+        <p
+          v-if="errors.name"
+          :id="errorId('name')"
+          class="mt-1 text-sm text-ink-red-4"
+        >
+          {{ errors.name }}
+        </p>
+      </div>
       <div class="grid grid-cols-2 gap-3">
-        <FormControl
-          v-model="form.start_time"
-          type="time"
-          label="Start time"
-        />
-        <FormControl
-          v-model="form.end_time"
-          type="time"
-          label="End time"
-        />
+        <div>
+          <FormControl
+            v-model="form.start_time"
+            type="time"
+            label="Start time"
+            required
+            v-bind="aria('start_time')"
+          />
+          <p
+            v-if="errors.start_time"
+            :id="errorId('start_time')"
+            class="mt-1 text-sm text-ink-red-4"
+          >
+            {{ errors.start_time }}
+          </p>
+        </div>
+        <div>
+          <FormControl
+            v-model="form.end_time"
+            type="time"
+            label="End time"
+            required
+            v-bind="aria('end_time')"
+          />
+          <p
+            v-if="errors.end_time"
+            :id="errorId('end_time')"
+            class="mt-1 text-sm text-ink-red-4"
+          >
+            {{ errors.end_time }}
+          </p>
+        </div>
       </div>
       <FormControl
         v-model="form.begin_check_in_before_shift_start_time"
@@ -156,10 +217,11 @@ async function submit() {
         <Button
           variant="solid"
           theme="blue"
-          :loading="save.loading"
-          @click="submit"
+          type="submit"
+          :aria-disabled="save.loading ? 'true' : undefined"
+          :aria-busy="save.loading ? 'true' : undefined"
         >
-          Save
+          {{ save.loading ? 'Saving…' : 'Save' }}
         </Button>
         <Button
           variant="ghost"
@@ -168,6 +230,6 @@ async function submit() {
           Cancel
         </Button>
       </div>
-    </div>
+    </form>
   </div>
 </template>

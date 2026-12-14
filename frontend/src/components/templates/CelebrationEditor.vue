@@ -7,6 +7,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { createResource, FormControl, Button } from 'frappe-ui'
+import { useFieldErrors } from '@/lib/fieldErrors'
 import { session } from '@/lib/session'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
 import TabBar from '@/components/TabBar.vue'
@@ -42,6 +43,7 @@ const activeEvent = computed(() =>
 watch(activeEvent, () => {
   editing.value = ''
   formError.value = ''
+  resetErrors()
 })
 
 function chooseEvent(key) {
@@ -60,6 +62,8 @@ const form = reactive({
   recipients: /** @type {{name: string, employee_name: string}[]} */ ([]),
 })
 const formError = ref('')
+const formEl = ref(null)
+const { errors, errorId, aria, ensure, reset: resetErrors, clearOnChange, focusFirst } = useFieldErrors('celebration')
 
 function rowFor(event) {
   return setup.data?.events?.[event] || {}
@@ -87,12 +91,14 @@ function edit(event) {
     recipients: (row.recipients || []).map((r) => ({ name: r.employee, employee_name: r.employee_name })),
   })
   formError.value = ''
+  resetErrors()
   refreshPreview()
 }
 
 function cancel() {
   editing.value = ''
   formError.value = ''
+  resetErrors()
 }
 
 // --- the recipient picker, for "Selected employees" (R12) ------------------
@@ -123,6 +129,9 @@ function onMemberQuery(value) {
   memberDebounced.search(trimmed)
 }
 
+clearOnChange('recipients', () => form.recipients.length)
+clearOnChange('recipients', () => form.recipient_mode)
+
 const selectedIds = computed(() => form.recipients.map((r) => r.name))
 const memberMatches = computed(() =>
   (memberResults.data?.people || []).filter((person) => !selectedIds.value.includes(person.name)),
@@ -150,9 +159,14 @@ function tokenLabel(token) {
 const save = createResource({ url: 'helixhr.api.save_celebration_reminder', method: 'POST' })
 
 async function submit() {
+  if (save.loading) return
   formError.value = ''
-  if (form.recipient_mode === 'Selected employees' && !form.recipients.length) {
-    formError.value = 'Pick at least one employee, or switch back to "All employees".'
+  resetErrors()
+  if (
+    form.recipient_mode === 'Selected employees' &&
+    !ensure('recipients', form.recipients.length, 'Pick at least one employee, or switch back to "All employees".')
+  ) {
+    await focusFirst(formEl)
     return
   }
   try {
@@ -313,10 +327,13 @@ defineExpose({ setup })
         </Button>
       </div>
 
-      <div
+      <form
         v-if="editing"
+        ref="formEl"
         class="mt-4 space-y-4 border-t border-outline-gray-1 pt-4"
+        novalidate
         data-testid="celebration-form"
+        @submit.prevent="submit"
       >
         <FormControl
           v-model="form.is_enabled"
@@ -417,8 +434,17 @@ defineExpose({ setup })
               label="Add a person"
               placeholder="Name"
               maxlength="60"
+              v-bind="aria('recipients')"
               @input="onMemberQuery(memberQuery)"
+              @keydown.enter.prevent
             />
+            <p
+              v-if="errors.recipients"
+              :id="errorId('recipients')"
+              class="mt-1 text-sm text-ink-red-4"
+            >
+              {{ errors.recipients }}
+            </p>
             <div
               v-if="memberSearchActive"
               class="surface-card elev-1 mt-2 divide-y divide-outline-gray-1"
@@ -476,10 +502,11 @@ defineExpose({ setup })
           <Button
             variant="solid"
             theme="blue"
-            :loading="save.loading"
-            @click="submit"
+            type="submit"
+            :aria-disabled="save.loading ? 'true' : undefined"
+            :aria-busy="save.loading ? 'true' : undefined"
           >
-            Save
+            {{ save.loading ? 'Saving…' : 'Save' }}
           </Button>
           <Button
             variant="ghost"
@@ -536,7 +563,7 @@ defineExpose({ setup })
             data-testid="celebration-preview"
           />
         </div>
-      </div>
+      </form>
     </div>
   </div>
 </template>

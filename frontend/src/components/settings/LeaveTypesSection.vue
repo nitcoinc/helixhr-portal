@@ -1,6 +1,7 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { createResource, Dialog, FormControl, Button } from 'frappe-ui'
+import { useFieldErrors } from '@/lib/fieldErrors'
 import { useSheetClose } from '@/lib/useSheetClose'
 
 // P5-KTD12: exactly the fields `LEAVE_TYPE_EDITABLE_FIELDS` names in
@@ -23,6 +24,10 @@ const form = reactive({
   helixhr_hr_approves: false,
 })
 const formError = ref('')
+const formEl = ref(null)
+const { count, summary, errors, errorId, aria, ensure, reset: resetErrors, clearOnChange, focusFirst } =
+  useFieldErrors('leave-type')
+clearOnChange('leave_type_name', () => form.leave_type_name)
 
 // P8-U5: the editor was one flat stack of five controls rendered *below*
 // the whole list -- on a site with more than a screenful of leave types,
@@ -54,6 +59,7 @@ function startCreate() {
     helixhr_hr_approves: false,
   })
   formError.value = ''
+  resetErrors()
 }
 
 function startEdit(row) {
@@ -68,6 +74,7 @@ function startEdit(row) {
     helixhr_hr_approves: !!row.helixhr_hr_approves,
   })
   formError.value = ''
+  resetErrors()
 }
 
 function cancel() {
@@ -78,8 +85,15 @@ function cancel() {
 const save = createResource({ url: 'helixhr.api.save_leave_type', method: 'POST' })
 
 async function submit() {
+  if (save.loading) return
   formError.value = ''
   const isNew = editing.value === '__new__'
+  resetErrors()
+  if (isNew) ensure('leave_type_name', form.leave_type_name, 'Give the leave type a name.')
+  if (count.value) {
+    await focusFirst(formEl)
+    return
+  }
   try {
     await save.submit({
       name: isNew ? form.leave_type_name : editing.value,
@@ -152,15 +166,39 @@ async function submit() {
       disable-outside-click-to-close
     >
       <template #body-content>
-        <div
+        <!-- Save sits in the dialog's actions slot, outside this form, so it
+             submits by `form` id. -->
+        <form
+          id="settings-leave-type-editor"
+          ref="formEl"
           class="space-y-4"
+          novalidate
           data-testid="settings-leave-type-form"
+          @submit.prevent="submit"
         >
-          <FormControl
-            v-model="form.leave_type_name"
-            label="Name"
-            :disabled="editing !== '__new__'"
-          />
+          <p
+            v-if="summary"
+            class="surface-alert p-3 text-sm"
+            role="alert"
+          >
+            {{ summary }}
+          </p>
+          <div>
+            <FormControl
+              v-model="form.leave_type_name"
+              label="Name"
+              :disabled="editing !== '__new__'"
+              :required="editing === '__new__'"
+              v-bind="aria('leave_type_name')"
+            />
+            <p
+              v-if="errors.leave_type_name"
+              :id="errorId('leave_type_name')"
+              class="mt-1 text-sm text-ink-red-4"
+            >
+              {{ errors.leave_type_name }}
+            </p>
+          </div>
           <FormControl
             v-model="form.max_leaves_allowed"
             type="number"
@@ -215,17 +253,19 @@ async function submit() {
           >
             {{ formError }}
           </p>
-        </div>
+        </form>
       </template>
       <template #actions>
         <div class="flex items-center gap-2">
           <Button
             variant="solid"
             theme="blue"
-            :loading="save.loading"
-            @click="submit"
+            type="submit"
+            form="settings-leave-type-editor"
+            :aria-disabled="save.loading ? 'true' : undefined"
+            :aria-busy="save.loading ? 'true' : undefined"
           >
-            Save
+            {{ save.loading ? 'Saving…' : 'Save' }}
           </Button>
           <Button
             variant="ghost"

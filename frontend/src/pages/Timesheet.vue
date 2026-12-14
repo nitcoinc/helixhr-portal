@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { roundHours } from '@/lib/hours'
+import { useFieldErrors } from '@/lib/fieldErrors'
 import { useRoute, useRouter } from 'vue-router'
 import { createResource, Button, Dialog, FormControl } from 'frappe-ui'
 import WeekGrid from '@/components/WeekGrid.vue'
@@ -365,9 +366,19 @@ const withdrawChange = createResource({
 })
 
 const changeCommentShort = computed(() => changeComment.value.trim().length < 10)
+const changeForm = ref(null)
+const { errors: changeErrors, errorId: changeErrorId, aria: changeAria, ensure: ensureChange, reset: resetChangeErrors, clearOnChange: clearChangeOnChange, focusFirst: focusChange } =
+  useFieldErrors('timesheet-change')
+clearChangeOnChange('comment', changeComment)
+watch(confirmChange, (open) => open && resetChangeErrors())
 
 async function sendChangeRequest() {
-  if (changeCommentShort.value) return
+  if (raisingChange.value) return
+  resetChangeErrors()
+  if (!ensureChange('comment', !changeCommentShort.value, 'Say what should change, in at least ten characters.')) {
+    await focusChange(changeForm)
+    return
+  }
   error.value = ''
   raisingChange.value = true
   try {
@@ -846,24 +857,37 @@ const savedLabel = computed(() => {
       :options="{ title: 'Ask to change this week?' }"
     >
       <template #body-content>
-        <p class="text-sm text-ink-gray-7">
-          Tell {{ approverName || 'your manager' }} what should change. They
-          decide; if they accept, the week comes back to you as a draft.
-        </p>
-        <FormControl
-          v-model="changeComment"
-          class="mt-2"
-          type="textarea"
-          label="What should change"
-          placeholder="What is wrong, and what it should say instead"
-          :aria-label="'What should change'"
-        />
-        <p
-          v-if="changeCommentShort && changeComment"
-          class="mt-1 text-sm text-ink-gray-6"
+        <!-- Send request is in the dialog's actions slot, so it submits by
+             `form` id. -->
+        <form
+          id="timesheet-change-form"
+          ref="changeForm"
+          novalidate
+          @submit.prevent="sendChangeRequest"
         >
-          A little more, please &mdash; at least ten characters.
-        </p>
+          <p class="text-sm text-ink-gray-7">
+            Tell {{ approverName || 'your manager' }} what should change. They
+            decide; if they accept, the week comes back to you as a draft.
+          </p>
+          <FormControl
+            v-model="changeComment"
+            class="mt-2"
+            type="textarea"
+            label="What should change"
+            placeholder="What is wrong, and what it should say instead"
+            required
+            aria-required="true"
+            v-bind="changeAria('comment')"
+          />
+          <p
+            v-if="changeErrors.comment || (changeCommentShort && changeComment)"
+            :id="changeErrorId('comment')"
+            class="mt-1 text-sm"
+            :class="changeErrors.comment ? 'text-ink-red-4' : 'text-ink-gray-6'"
+          >
+            {{ changeErrors.comment || 'A little more, please — at least ten characters.' }}
+          </p>
+        </form>
       </template>
       <template #actions>
         <div class="flex justify-end gap-2">
@@ -876,11 +900,12 @@ const savedLabel = computed(() => {
           <Button
             variant="solid"
             theme="blue"
-            :loading="raisingChange"
-            :disabled="changeCommentShort"
-            @click="sendChangeRequest"
+            type="submit"
+            form="timesheet-change-form"
+            :aria-disabled="raisingChange ? 'true' : undefined"
+            :aria-busy="raisingChange ? 'true' : undefined"
           >
-            Send request
+            {{ raisingChange ? 'Sending…' : 'Send request' }}
           </Button>
         </div>
       </template>

@@ -180,6 +180,59 @@ test.describe('employee', () => {
     await expect(dialog.getByLabel('Half-day date')).toHaveCount(0)
   })
 
+  // ── Send is always reachable: it names what is missing ────────────────
+  test('Send with no leave type focuses the type group and links its message', async ({ page }) => {
+    let sent = 0
+    await page.route('**/api/method/helixhr.api.get_leave_form_context*', async (route) => {
+      const response = await route.fetch()
+      const body = await response.json()
+      body.message.types = []
+      await route.fulfill({ response, json: body })
+    })
+    await page.route('**/api/method/helixhr.api.apply_for_leave', async (route) => {
+      sent += 1
+      await route.abort()
+    })
+    await page.goto('/helixhr/leave')
+    await page.getByRole('button', { name: 'Ask for leave' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText('You have no leave types allocated yet.')).toBeVisible()
+
+    await dialog.getByRole('button', { name: /^Send/ }).click()
+
+    const group = dialog.getByRole('group', { name: /^Type/ })
+    await expect(group).toBeFocused()
+    await expect(group).toHaveAttribute('aria-invalid', 'true')
+    const message = dialog.getByText('Choose a leave type.')
+    await expect(message).toBeVisible()
+    await expect(group).toHaveAttribute('aria-describedby', (await message.getAttribute('id'))!)
+    expect(sent).toBe(0)
+  })
+
+  test('mid-submit Send keeps focus, says it is sending, and a second press sends nothing', async ({
+    page,
+  }) => {
+    let sent = 0
+    await page.route('**/api/method/helixhr.api.apply_for_leave', async (route) => {
+      sent += 1
+      await new Promise((resolve) => setTimeout(resolve, 600))
+      await route.fulfill({ json: { message: { name: 'stub' } } })
+    })
+    await page.goto('/helixhr/leave')
+    await page.getByRole('button', { name: 'Ask for leave' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('button', { name: 'Send to Manager' })).toBeVisible()
+
+    await dialog.getByRole('button', { name: 'Send to Manager' }).click()
+    const busy = dialog.getByRole('button', { name: 'Sending…' })
+    await expect(busy).toHaveAttribute('aria-busy', 'true')
+    await expect(busy).toHaveAttribute('aria-disabled', 'true')
+    await expect(busy).toBeFocused()
+    await busy.click({ force: true })
+    await expect(dialog).toBeHidden()
+    expect(sent).toBe(1)
+  })
+
   // ── U1: the preview gates Send on a pending overdraw ──────────────────
   // The overdraw itself is asserted server-side in test_leave_flow.py; here
   // the preview response is stubbed so the UI contract (sentence shown,

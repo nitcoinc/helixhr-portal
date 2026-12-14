@@ -118,9 +118,13 @@ test.describe('People & access', () => {
     await expect(dialog.getByTestId('access-review-gains')).toContainText('HR Manager · All orgs')
     await expect(dialog.getByTestId('access-high-risk')).toHaveText('High risk')
     const confirm = dialog.getByTestId('access-confirm')
-    await expect(confirm).toBeDisabled()
-    await dialog.getByTestId('access-reason').fill('Leads HR for every org <b>from Monday</b>')
-    await expect(confirm).toBeEnabled()
+    // Confirm stays pressable; without a reason it names the field.
+    await confirm.click()
+    const reason = dialog.getByTestId('access-reason')
+    await expect(reason).toHaveAttribute('aria-invalid', 'true')
+    await expect(reason).toBeFocused()
+    await reason.fill('Leads HR for every org <b>from Monday</b>')
+    await expect(reason).toHaveAttribute('aria-invalid', 'false')
     await confirm.click()
 
     await expect(page.getByTestId('toast').filter({ hasText: 'Access saved for' })).toBeVisible()

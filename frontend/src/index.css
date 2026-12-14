@@ -202,6 +202,13 @@ textarea {
   }
 }
 
+/* A control that is busy or not yet allowed stays focusable and pressable
+   (`aria-disabled`, never `disabled`, so focus and the reason survive); its
+   handler ignores the press. `:where()` keeps utility classes able to refine it. */
+:where(button)[aria-disabled='true'] {
+  opacity: 0.6;
+}
+
 /* A focused or linked element scrolls to the viewport edge by default, where
    the sticky header, the fixed tab bar and a sticky action bar can cover it
    (WCAG 2.4.11). The offsets are those bars' heights. */

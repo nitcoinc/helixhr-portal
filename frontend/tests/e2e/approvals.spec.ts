@@ -803,7 +803,16 @@ test('Decline hides Accept, and cancelling the reason brings it back', async ({ 
   await expect(panel.getByTestId('accept')).toBeVisible()
 
   await panel.getByTestId('decline').click()
-  await panel.getByTestId('decision-reason').getByRole('textbox').fill('The hours match the project record.')
+  const reasonBox = panel.getByTestId('decision-reason').getByRole('textbox')
+  // A second press with nothing written names the field instead of sending.
+  await panel.getByTestId('decline').click()
+  await expect(reasonBox).toHaveAttribute('aria-invalid', 'true')
+  await expect(reasonBox).toBeFocused()
+  await expect(reasonBox).toHaveAttribute('aria-describedby', 'decision-reason-error')
+  await expect(panel.locator('#decision-reason-error')).toHaveText('Say why before declining this.')
+  await reasonBox.fill('The hours match the project record.')
+  await expect(reasonBox).toHaveAttribute('aria-invalid', 'false')
+  await expect(panel.locator('#decision-reason-error')).toHaveCount(0)
   await panel.getByTestId('decline').click()
   await expect.poll(() => changeStatus(baseURL, change), { timeout: 10000 }).toBe('Declined')
 

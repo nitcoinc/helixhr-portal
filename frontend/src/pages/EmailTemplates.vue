@@ -128,6 +128,7 @@ function payload() {
 }
 
 async function save() {
+  if (saveResource.loading) return
   clearMessages()
   const key = selectedKey.value
   const event = selected.value
@@ -398,11 +399,13 @@ watch(
             </div>
           </nav>
 
-          <section
+          <form
             v-if="showEditor"
             class="space-y-4"
+            novalidate
             aria-labelledby="email-template-editor-title"
             data-testid="email-template-editor"
+            @submit.prevent="save"
           >
             <button
               v-if="!isDesktop"
@@ -538,10 +541,11 @@ watch(
             <div class="flex flex-wrap items-center gap-2">
               <Button
                 variant="solid"
-                :loading="saveResource.loading"
-                @click="save"
+                type="submit"
+                :aria-disabled="saveResource.loading ? 'true' : undefined"
+                :aria-busy="saveResource.loading ? 'true' : undefined"
               >
-                Save
+                {{ saveResource.loading ? 'Saving…' : 'Save' }}
               </Button>
               <Button
                 variant="subtle"
@@ -605,7 +609,7 @@ watch(
                 </li>
               </ul>
             </div>
-          </section>
+          </form>
 
           <section
             v-if="showEditor"

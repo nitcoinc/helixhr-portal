@@ -3,6 +3,7 @@ import { ref, computed, watch, nextTick, useId } from 'vue'
 import { createResource, Dialog, FormControl, Button } from 'frappe-ui'
 import { FALLBACK_ERROR, toPlainMessage } from '@/lib/errorMap'
 import { addCalendarDays, formatDate, formatDateRange } from '@/lib/dates'
+import { useFieldErrors } from '@/lib/fieldErrors'
 import { shiftHours } from '@/lib/roster'
 import { blocksLabel, isOneDayOp, lineCovers, opLabel, skipFlags } from '@/lib/rosterRequests'
 import { session } from '@/lib/session'
@@ -148,6 +149,13 @@ const applyTo = ref('one')
 const picked = ref([])
 // A13: after a refusal, Save stays off until the form changes.
 const refusedKey = ref('')
+const formEl = ref(null)
+const { count, summary, errors, errorId, aria, attrs, ensure, reset: resetErrors, clearOnChange, focusFirst } =
+  useFieldErrors('roster')
+clearOnChange('shift_type', shiftType)
+clearOnChange('from_date', fromDate)
+clearOnChange('on_date', onDate)
+clearOnChange('picked', () => picked.value.length)
 
 // A proposal starts tomorrow at the earliest (R13): a click on an earlier
 // day of an assignment starts from tomorrow instead.
@@ -201,6 +209,7 @@ function fill() {
   confirmCancel.value = false
   error.value = ''
   refusedKey.value = ''
+  resetErrors()
 }
 watch(
   () => props.modelValue,
@@ -327,15 +336,21 @@ const formKey = computed(() =>
   ]),
 )
 
-const canSubmit = computed(() => {
-  if (sending.value) return false
-  if (refusedKey.value && refusedKey.value === formKey.value) return false
-  if (bulk.value && applyTo.value === 'pick' && !picked.value.length) return false
-  if (!assigned.value) return !!shiftType.value && !!fromDate.value
-  if (action.value === 'change' || action.value === 'swap') return !!shiftType.value && !!onDate.value
-  if (action.value === 'end' || action.value === 'clear') return !!onDate.value
-  return true
-})
+// Save stays pressable and names a missing field on press (`validate`); what
+// holds it back is a request in flight, or the same form the server just
+// refused. `aria-disabled` keeps it in the tab order.
+const blocked = computed(() => sending.value || (!!refusedKey.value && refusedKey.value === formKey.value))
+
+/** Name every field this form still needs. */
+function validate() {
+  resetErrors()
+  if (bulk.value && applyTo.value === 'pick') ensure('picked', picked.value.length, 'Pick at least one person.')
+  const needsShift = !assigned.value || action.value === 'change' || action.value === 'swap'
+  if (needsShift) ensure('shift_type', shiftType.value, 'Choose a shift.')
+  if (!assigned.value) ensure('from_date', fromDate.value, oneDay.value ? 'Choose the day.' : 'Choose the first day.')
+  else if (['change', 'swap', 'end', 'clear'].includes(action.value)) ensure('on_date', onDate.value, 'Choose the date.')
+  return count.value === 0
+}
 
 const submitLabel = computed(() => {
   if (proposing.value && editing.value && !addingDay.value) return 'Save change'
@@ -441,8 +456,12 @@ function explainLineEdit(message) {
   return `${message} Your one-day change on ${days.join(', ')} no longer fits this line: remove it first.`
 }
 
-function submit() {
-  if (!canSubmit.value) return
+async function submit() {
+  if (blocked.value) return
+  if (!validate()) {
+    await focusFirst(formEl)
+    return
+  }
   if (bulk.value) {
     // Each person's own shift is the server's to find: a Change or End names
     // no assignment, so it acts on whatever covers that person's date.
@@ -629,10 +648,19 @@ function submit() {
       </div>
       <form
         v-else
+        ref="formEl"
         class="space-y-4"
+        novalidate
         data-testid="roster-sheet"
         @submit.prevent="submit"
       >
+        <p
+          v-if="summary"
+          class="surface-alert p-3 text-sm"
+          role="alert"
+        >
+          {{ summary }}
+        </p>
         <dl
           v-if="assigned && assignment"
           class="text-sm"
@@ -684,7 +712,8 @@ function submit() {
             id="roster-shift-type"
             v-model="shiftType"
             class="block min-h-11 w-full rounded-md border border-outline-gray-2 bg-surface-white px-2.5 py-1.5 text-sm text-ink-gray-8"
-            required
+            aria-required="true"
+            v-bind="aria('shift_type')"
           >
             <option
               v-for="shift in shiftTypes"
@@ -694,6 +723,13 @@ function submit() {
               {{ shift.name }}{{ shiftHours(shift) ? ` (${shiftHours(shift)})` : '' }}
             </option>
           </select>
+          <p
+            v-if="errors.shift_type"
+            :id="errorId('shift_type')"
+            class="text-sm text-ink-red-4"
+          >
+            {{ errors.shift_type }}
+          </p>
         </div>
 
         <label
@@ -717,12 +753,22 @@ function submit() {
           class="grid gap-3"
           :class="oneDay ? 'grid-cols-1' : 'grid-cols-2'"
         >
-          <FormControl
-            v-model="fromDate"
-            type="date"
-            :label="oneDay ? 'Day' : 'From'"
-            required
-          />
+          <div>
+            <FormControl
+              v-model="fromDate"
+              type="date"
+              :label="oneDay ? 'Day' : 'From'"
+              required
+              v-bind="aria('from_date')"
+            />
+            <p
+              v-if="errors.from_date"
+              :id="errorId('from_date')"
+              class="mt-1 text-sm text-ink-red-4"
+            >
+              {{ errors.from_date }}
+            </p>
+          </div>
           <FormControl
             v-if="!oneDay"
             v-model="toDate"
@@ -812,7 +858,11 @@ function submit() {
           </p>
         </div>
 
-        <fieldset v-if="showsApplyTo">
+        <fieldset
+          v-if="showsApplyTo"
+          v-bind="attrs('picked')"
+          tabindex="-1"
+        >
           <legend class="label mb-2">
             Apply to
           </legend>
@@ -835,6 +885,13 @@ function submit() {
             :me="session.employee?.name || ''"
             :disabled="sending"
           />
+          <p
+            v-if="errors.picked"
+            :id="errorId('picked')"
+            class="mt-2 text-sm text-ink-red-4"
+          >
+            {{ errors.picked }}
+          </p>
         </fieldset>
 
         <FormControl
@@ -843,6 +900,7 @@ function submit() {
           type="date"
           label="Last day on this shift"
           required
+          v-bind="aria('on_date')"
         />
         <FormControl
           v-if="assigned && action === 'change'"
@@ -850,6 +908,7 @@ function submit() {
           type="date"
           label="New shift starts on"
           required
+          v-bind="aria('on_date')"
         />
         <template v-if="oneDayAction">
           <!-- KTD9: opened from a day, the change stays on that day. -->
@@ -873,12 +932,21 @@ function submit() {
             type="date"
             label="Day"
             required
+            v-bind="aria('on_date')"
           />
           <p class="-mt-2 text-xs text-ink-gray-5">
             {{ action === 'swap' ? 'Only this day changes.' : 'No shift this day.' }} The usual shift continues
             the next day.{{ dayFixed ? '' : ' Tomorrow at the earliest.' }}
           </p>
         </template>
+
+        <p
+          v-if="errors.on_date"
+          :id="errorId('on_date')"
+          class="-mt-2 text-sm text-ink-red-4"
+        >
+          {{ errors.on_date }}
+        </p>
 
         <p
           v-if="assigned && action === 'cancel'"
@@ -928,10 +996,10 @@ function submit() {
             variant="solid"
             :theme="assigned && action === 'cancel' ? 'red' : 'blue'"
             type="submit"
-            :loading="sending"
-            :disabled="!canSubmit"
+            :aria-disabled="blocked ? 'true' : undefined"
+            :aria-busy="sending ? 'true' : undefined"
           >
-            {{ confirmCancel ? 'Yes, cancel it' : submitLabel }}
+            {{ sending ? 'Saving…' : confirmCancel ? 'Yes, cancel it' : submitLabel }}
           </Button>
           <!-- U5: a form opened from the summary goes back to it. -->
           <Button

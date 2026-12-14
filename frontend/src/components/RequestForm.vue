@@ -4,6 +4,7 @@ import { createResource, FormControl, Button } from 'frappe-ui'
 import AsyncState from '@/components/AsyncState.vue'
 import SheetActions from '@/components/SheetActions.vue'
 import { attachToRequest } from '@/lib/api'
+import { useFieldErrors } from '@/lib/fieldErrors'
 
 // P2-U8. The new-request sheet.
 //
@@ -70,6 +71,11 @@ watch(
 const details = ref(props.initialDetails || '')
 const file = ref(null)
 const error = ref('')
+const formEl = ref(null)
+const { count, summary, errors, errorId, aria, attrs, ensure, reset, clearOnChange, focusFirst } =
+  useFieldErrors('request')
+clearOnChange('category', category)
+clearOnChange('subject', subject)
 
 // What a stray close would lose. A chosen file counts: it cannot be restored
 // from the page, only picked again.
@@ -104,8 +110,8 @@ const rotateBeforeNextSend = ref(false)
 const create = createResource({ url: 'helixhr.api.create_my_request', method: 'POST' })
 const uploading = ref(false)
 
-// One busy flag over both steps. Send is disabled while either is in flight,
-// so a second press cannot start a second create against the same key or a
+// One busy flag over both steps. Send ignores a press while either is in
+// flight (it stays focusable, `aria-disabled`), so a second press cannot start a second create against the same key or a
 // second upload against the same request.
 const busy = computed(() => create.loading || uploading.value)
 // The send button names who receives the request: IT / Asset goes to the
@@ -114,7 +120,6 @@ const sendLabel = computed(() => {
   const option = categoryOptions.value.find((row) => row.name === category.value)
   return `Send to ${option?.sends_to || 'HR'}`
 })
-const canSend = computed(() => !!category.value && !!subject.value.trim() && !busy.value)
 
 function onFileChange(e) {
   file.value = e.target.files?.[0] || null
@@ -139,8 +144,15 @@ function isAmbiguous(e) {
 }
 
 async function submit() {
-  if (!canSend.value) return
+  if (busy.value) return
   error.value = ''
+  reset()
+  ensure('category', category.value, 'Choose what it is about.')
+  ensure('subject', subject.value, 'Add a subject.')
+  if (count.value) {
+    await focusFirst(formEl)
+    return
+  }
 
   if (rotateBeforeNextSend.value) {
     operationKey.value = newOperationKey()
@@ -212,9 +224,18 @@ async function submit() {
 
 <template>
   <form
+    ref="formEl"
     class="space-y-5"
+    novalidate
     @submit.prevent="submit"
   >
+    <p
+      v-if="summary"
+      class="surface-alert p-3 text-sm"
+      role="alert"
+    >
+      {{ summary }}
+    </p>
     <AsyncState
       :resource="categories"
       section="request-categories"
@@ -224,9 +245,13 @@ async function submit() {
       skeleton="field"
       skeleton-height="h-28"
     >
-      <fieldset>
+      <!-- The group takes focus (tabindex -1) when none is chosen on Send. -->
+      <fieldset
+        v-bind="attrs('category')"
+        tabindex="-1"
+      >
         <legend class="label mb-2">
-          What is it about?
+          What is it about? <span class="text-ink-red-3">*</span><span class="sr-only">(required)</span>
         </legend>
         <div class="grid grid-cols-2 gap-2">
           <button
@@ -247,16 +272,33 @@ async function submit() {
             <span class="mt-0.5 block text-sm text-ink-gray-6">{{ option.hint }}</span>
           </button>
         </div>
+        <p
+          v-if="errors.category"
+          :id="errorId('category')"
+          class="mt-2 text-sm text-ink-red-4"
+        >
+          {{ errors.category }}
+        </p>
       </fieldset>
     </AsyncState>
 
-    <FormControl
-      v-model="subject"
-      type="text"
-      label="Subject"
-      required
-      :disabled="frozen"
-    />
+    <div>
+      <FormControl
+        v-model="subject"
+        type="text"
+        label="Subject"
+        required
+        :disabled="frozen"
+        v-bind="aria('subject')"
+      />
+      <p
+        v-if="errors.subject"
+        :id="errorId('subject')"
+        class="mt-1 text-sm text-ink-red-4"
+      >
+        {{ errors.subject }}
+      </p>
+    </div>
     <FormControl
       v-model="details"
       type="textarea"
@@ -304,10 +346,10 @@ async function submit() {
         variant="solid"
         theme="blue"
         type="submit"
-        :loading="busy"
-        :disabled="!canSend"
+        :aria-disabled="busy ? 'true' : undefined"
+        :aria-busy="busy ? 'true' : undefined"
       >
-        {{ sendLabel }}
+        {{ busy ? 'Sending…' : sendLabel }}
       </Button>
       <Button
         variant="subtle"

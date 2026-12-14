@@ -291,6 +291,7 @@ function closeEdit() {
 }
 
 async function submitEdit() {
+  if (savePerson.loading) return
   editError.value = ''
   const fields = CARD_FIELDS[editingCard.value] || []
   const payload = { employee: props.employee }
@@ -1017,9 +1018,15 @@ function applyLeaving() {
         @update:model-value="editSheet.onUpdate"
       >
         <template #body-content>
-          <div
+          <!-- Save sits in the dialog's actions slot, outside this form, so it
+               submits by `form` id. No field is required here: the server's
+               refusal is the form-level alert below. -->
+          <form
+            id="person-edit-editor"
             class="space-y-4"
+            novalidate
             data-testid="person-edit-form"
+            @submit.prevent="submitEdit"
           >
             <template v-if="editingCard === 'overview'">
               <div>
@@ -1285,7 +1292,7 @@ function applyLeaving() {
             >
               {{ editError }}
             </p>
-          </div>
+          </form>
         </template>
         <template #actions>
           <SheetActions
@@ -1296,10 +1303,12 @@ function applyLeaving() {
             <Button
               variant="solid"
               theme="blue"
-              :loading="savePerson.loading"
-              @click="submitEdit"
+              type="submit"
+              form="person-edit-editor"
+              :aria-disabled="savePerson.loading ? 'true' : undefined"
+              :aria-busy="savePerson.loading ? 'true' : undefined"
             >
-              Save
+              {{ savePerson.loading ? 'Saving…' : 'Save' }}
             </Button>
             <Button
               variant="ghost"

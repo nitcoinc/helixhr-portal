@@ -1,6 +1,7 @@
 <script setup>
 import { reactive, ref, watch } from 'vue'
 import { createResource, FormControl, Button } from 'frappe-ui'
+import { useFieldErrors } from '@/lib/fieldErrors'
 
 // P5-U14: the only two roles `HelixHRRequestCategory.validate()` accepts
 // (helixhr/helixhr/doctype/helixhr_request_category/helixhr_request_category.py,
@@ -17,11 +18,16 @@ const emit = defineEmits(['saved'])
 const editing = ref(null) // category name being edited, or '__new__'
 const form = reactive({ category_name: '', hint: '', route_to_role: 'HR Manager', name_prefix: '', sla_days: 0, is_active: true })
 const formError = ref('')
+const formEl = ref(null)
+const { count, summary, errors, errorId, aria, ensure, reset: resetErrors, clearOnChange, focusFirst } =
+  useFieldErrors('category')
+clearOnChange('category_name', () => form.category_name)
 
 function startCreate() {
   editing.value = '__new__'
   Object.assign(form, { category_name: '', hint: '', route_to_role: 'HR Manager', name_prefix: '', sla_days: 0, is_active: true })
   formError.value = ''
+  resetErrors()
 }
 
 function startEdit(category) {
@@ -35,6 +41,7 @@ function startEdit(category) {
     is_active: !!category.is_active,
   })
   formError.value = ''
+  resetErrors()
 }
 
 function cancel() {
@@ -45,8 +52,15 @@ function cancel() {
 const save = createResource({ url: 'helixhr.api.save_request_category', method: 'POST' })
 
 async function submit() {
+  if (save.loading) return
   formError.value = ''
   const isNew = editing.value === '__new__'
+  resetErrors()
+  if (isNew) ensure('category_name', form.category_name, 'Give the category a name.')
+  if (count.value) {
+    await focusFirst(formEl)
+    return
+  }
   try {
     await save.submit({
       name: isNew ? form.category_name : editing.value,
@@ -113,16 +127,36 @@ async function submit() {
       </p>
     </div>
 
-    <div
+    <form
       v-if="editing"
+      ref="formEl"
       class="surface-card elev-1 space-y-4 p-4"
+      novalidate
       data-testid="settings-category-form"
+      @submit.prevent="submit"
     >
-      <FormControl
-        v-if="editing === '__new__'"
-        v-model="form.category_name"
-        label="Category name"
-      />
+      <p
+        v-if="summary"
+        class="surface-alert p-3 text-sm"
+        role="alert"
+      >
+        {{ summary }}
+      </p>
+      <div v-if="editing === '__new__'">
+        <FormControl
+          v-model="form.category_name"
+          label="Category name"
+          required
+          v-bind="aria('category_name')"
+        />
+        <p
+          v-if="errors.category_name"
+          :id="errorId('category_name')"
+          class="mt-1 text-sm text-ink-red-4"
+        >
+          {{ errors.category_name }}
+        </p>
+      </div>
       <p
         v-else
         class="text-sm text-ink-gray-6"
@@ -187,10 +221,11 @@ async function submit() {
         <Button
           variant="solid"
           theme="blue"
-          :loading="save.loading"
-          @click="submit"
+          type="submit"
+          :aria-disabled="save.loading ? 'true' : undefined"
+          :aria-busy="save.loading ? 'true' : undefined"
         >
-          Save
+          {{ save.loading ? 'Saving…' : 'Save' }}
         </Button>
         <Button
           variant="ghost"
@@ -199,6 +234,6 @@ async function submit() {
           Cancel
         </Button>
       </div>
-    </div>
+    </form>
   </div>
 </template>

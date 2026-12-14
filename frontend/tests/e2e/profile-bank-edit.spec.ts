@@ -111,8 +111,12 @@ test.describe('employee', () => {
     await editor.getByTestId('bank-edit-iban-confirm').fill(account)
     await expect(editor.getByTestId('bank-edit-route-bank')).toHaveText('Goes to HR')
     await expect(editor.getByLabel('Your password')).toHaveCount(0)
-    // Proof is required before Send.
-    await expect(editor.getByTestId('bank-edit-send')).toBeDisabled()
+    // Proof is required: Send stays pressable and names the field.
+    await editor.getByTestId('bank-edit-send').click()
+    const proof = editor.getByTestId('bank-edit-proof')
+    await expect(proof).toHaveAttribute('aria-invalid', 'true')
+    await expect(proof).toBeFocused()
+    await expect(editor.getByTestId('bank-edit-proof-error')).toHaveText('Add proof of the change.')
     await editor.getByTestId('bank-edit-proof').setInputFiles({
       name: 'bank-letter.pdf',
       mimeType: 'application/pdf',

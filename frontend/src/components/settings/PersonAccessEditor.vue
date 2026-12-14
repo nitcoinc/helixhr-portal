@@ -4,6 +4,7 @@ import { Button, createResource } from 'frappe-ui'
 import { call } from '@/lib/api'
 import { FALLBACK_ERROR, toPlainMessage } from '@/lib/errorMap'
 import { formatDateTime } from '@/lib/dates'
+import { useFieldErrors } from '@/lib/fieldErrors'
 import { notify } from '@/lib/notify'
 import { TONE } from '@/lib/statusBadge'
 import {
@@ -91,12 +92,17 @@ const newRole = ref('')
 const newOrg = ref('')
 const addingOrgsFor = ref('')
 const orgPick = ref([])
+const addForm = ref(null)
+const { errors, errorId, aria, ensure, reset: resetErrors, clearOnChange, focusFirst } = useFieldErrors('access-add')
+clearOnChange('role', newRole)
+clearOnChange('org', newOrg)
 
 function resetForms() {
   newRole.value = ''
   newOrg.value = ''
   addingOrgsFor.value = ''
   orgPick.value = []
+  resetErrors()
 }
 
 const addableRoles = computed(() =>
@@ -108,10 +114,15 @@ const ownOrgUsable = computed(() => !!data.value?.own_company && assignableCompa
 const newRoleAllOnly = computed(() => ALL_ORGS_ONLY_ROLES.includes(newRole.value))
 const needsOrgPick = computed(() => !!newRole.value && !newRoleAllOnly.value && !ownOrgUsable.value)
 
-function addNewRole() {
+async function addNewRole() {
+  resetErrors()
+  ensure('role', newRole.value, 'Choose a role.')
+  if (newRole.value && needsOrgPick.value) ensure('org', newOrg.value, 'Choose an org.')
   const role = addableRoles.value.find((item) => item.role === newRole.value)
-  if (!role) return
-  if (needsOrgPick.value && !newOrg.value) return
+  if (!role || (needsOrgPick.value && !newOrg.value)) {
+    await focusFirst(addForm)
+    return
+  }
   const company = newRoleAllOnly.value ? null : ownOrgUsable.value ? data.value.own_company : newOrg.value
   if (company === '__all') {
     draft.value = setAllOrgs(addRole(draft.value, role), role.role, true)
@@ -536,62 +547,85 @@ function warningTone(kind) {
           <!-- Add a role: only the roles this caller may give. -->
           <form
             v-if="canAdd && addableRoles.length"
-            class="mt-3 flex flex-wrap items-end gap-2"
+            ref="addForm"
+            class="mt-3 flex flex-wrap items-start gap-2"
+            novalidate
             data-testid="access-add-role"
             @submit.prevent="addNewRole"
           >
-            <label class="min-w-0 flex-1">
-              <span class="mb-1 block text-sm text-ink-gray-7">Add role</span>
-              <select
-                v-model="newRole"
-                class="block min-h-11 w-full rounded-md border border-outline-gray-2 bg-surface-white px-2.5 py-1.5 text-sm text-ink-gray-8"
-                data-testid="access-add-role-select"
-              >
-                <option value="">
-                  Choose a role
-                </option>
-                <option
-                  v-for="role in addableRoles"
-                  :key="role.role"
-                  :value="role.role"
+            <div class="min-w-0 flex-1">
+              <label>
+                <span class="mb-1 block text-sm text-ink-gray-7">Add role</span>
+                <select
+                  v-model="newRole"
+                  class="block min-h-11 w-full rounded-md border border-outline-gray-2 bg-surface-white px-2.5 py-1.5 text-sm text-ink-gray-8"
+                  aria-required="true"
+                  data-testid="access-add-role-select"
+                  v-bind="aria('role')"
                 >
-                  {{ role.label }}
-                </option>
-              </select>
-            </label>
-            <label
+                  <option value="">
+                    Choose a role
+                  </option>
+                  <option
+                    v-for="role in addableRoles"
+                    :key="role.role"
+                    :value="role.role"
+                  >
+                    {{ role.label }}
+                  </option>
+                </select>
+              </label>
+              <p
+                v-if="errors.role"
+                :id="errorId('role')"
+                class="mt-1 text-sm text-ink-red-4"
+              >
+                {{ errors.role }}
+              </p>
+            </div>
+            <div
               v-if="needsOrgPick"
               class="min-w-0 flex-1"
             >
-              <span class="mb-1 block text-sm text-ink-gray-7">In org</span>
-              <select
-                v-model="newOrg"
-                class="block min-h-11 w-full rounded-md border border-outline-gray-2 bg-surface-white px-2.5 py-1.5 text-sm text-ink-gray-8"
-                data-testid="access-add-role-org"
+              <label>
+                <span class="mb-1 block text-sm text-ink-gray-7">In org</span>
+                <select
+                  v-model="newOrg"
+                  class="block min-h-11 w-full rounded-md border border-outline-gray-2 bg-surface-white px-2.5 py-1.5 text-sm text-ink-gray-8"
+                  aria-required="true"
+                  data-testid="access-add-role-org"
+                  v-bind="aria('org')"
+                >
+                  <option value="">
+                    Choose an org
+                  </option>
+                  <option
+                    v-if="data.assignable.all_orgs"
+                    value="__all"
+                  >
+                    All orgs
+                  </option>
+                  <option
+                    v-for="company in assignableCompanies"
+                    :key="company"
+                    :value="company"
+                  >
+                    {{ company }}
+                  </option>
+                </select>
+              </label>
+              <p
+                v-if="errors.org"
+                :id="errorId('org')"
+                class="mt-1 text-sm text-ink-red-4"
               >
-                <option value="">
-                  Choose an org
-                </option>
-                <option
-                  v-if="data.assignable.all_orgs"
-                  value="__all"
-                >
-                  All orgs
-                </option>
-                <option
-                  v-for="company in assignableCompanies"
-                  :key="company"
-                  :value="company"
-                >
-                  {{ company }}
-                </option>
-              </select>
-            </label>
+                {{ errors.org }}
+              </p>
+            </div>
             <Button
               type="submit"
               variant="outline"
-              class="min-h-11"
-              :disabled="!newRole || (needsOrgPick && !newOrg)"
+              class="mt-6 min-h-11"
               data-testid="access-add-role-submit"
             >
               Add

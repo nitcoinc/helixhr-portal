@@ -11,6 +11,7 @@ import SearchField from '@/components/SearchField.vue'
 import SegmentedChips from '@/components/SegmentedChips.vue'
 import TabBar from '@/components/TabBar.vue'
 import { formatDate } from '@/lib/dates'
+import { useFieldErrors } from '@/lib/fieldErrors'
 import { fieldOptions } from '@/lib/lists'
 import {
   NO_FILTERS,
@@ -175,6 +176,9 @@ const newProjectBillable = ref(false)
 const newProjectPriority = ref('')
 const newProjectType = ref('')
 const createError = ref('')
+const createForm = ref(null)
+const { errors, errorId, aria, ensure, reset: resetErrors, clearOnChange, focusFirst } = useFieldErrors('project-create')
+clearOnChange('project_name', newProjectName)
 const createProject = createResource({ url: 'helixhr.api.create_project', method: 'POST' })
 
 // P8-U2: `search_projects`'s own response carries the create form's option
@@ -200,13 +204,15 @@ function startCreate() {
   newProjectPriority.value = ''
   newProjectType.value = ''
   createError.value = ''
+  resetErrors()
 }
 
 async function submitCreate() {
+  if (createProject.loading || !creatorCompany.value) return
   createError.value = ''
   const project_name = newProjectName.value.trim()
-  if (!project_name) {
-    createError.value = 'Give the project a name.'
+  if (!ensure('project_name', project_name, 'Give the project a name.')) {
+    await focusFirst(createForm)
     return
   }
   try {
@@ -428,7 +434,9 @@ watch(
       >
         <template #body-content>
           <form
+            ref="createForm"
             class="space-y-3"
+            novalidate
             data-testid="project-create-form"
             @submit.prevent="submitCreate"
           >
@@ -451,12 +459,23 @@ watch(
               Your account has no linked employee record, so a project can't be created from here.
               Use Desk instead.
             </p>
-            <FormControl
-              v-model="newProjectName"
-              type="text"
-              label="Project name"
-              maxlength="140"
-            />
+            <div>
+              <FormControl
+                v-model="newProjectName"
+                type="text"
+                label="Project name"
+                maxlength="140"
+                required
+                v-bind="aria('project_name')"
+              />
+              <p
+                v-if="errors.project_name"
+                :id="errorId('project_name')"
+                class="mt-1 text-sm text-ink-red-4"
+              >
+                {{ errors.project_name }}
+              </p>
+            </div>
             <div>
               <label
                 for="project-create-priority"
@@ -516,10 +535,10 @@ watch(
                 type="submit"
                 variant="solid"
                 theme="blue"
-                :disabled="!creatorCompany"
-                :loading="createProject.loading"
+                :aria-disabled="!creatorCompany || createProject.loading ? 'true' : undefined"
+                :aria-busy="createProject.loading ? 'true' : undefined"
               >
-                Create
+                {{ createProject.loading ? 'Creating…' : 'Create' }}
               </Button>
               <Button
                 type="button"

@@ -10,6 +10,7 @@ import { session } from '@/lib/session'
 import { call, saveDocumentWithFile } from '@/lib/api'
 import { formatDate, today } from '@/lib/dates'
 import { groupDocuments } from '@/lib/documentGroups'
+import { useFieldErrors } from '@/lib/fieldErrors'
 
 // P2-U8 step 6 / P2-R19 / P2-AE2. One session-scoped read.
 //
@@ -150,6 +151,9 @@ const companyChoices = computed(() => {
 const editorOpen = ref(false)
 const saving = ref(false)
 const formError = ref('')
+const editorForm = ref(null)
+const { count, summary, errorId, errors, aria, set, clear, reset, ensure, clearOnChange, focusFirst } =
+  useFieldErrors('document')
 const form = reactive({
   name: null,
   title: '',
@@ -163,8 +167,14 @@ const form = reactive({
   currentFile: '',
 })
 
+clearOnChange('title', () => form.title)
+clearOnChange('url', () => form.url)
+clearOnChange('file', () => form.source)
+clearOnChange('url', () => form.source)
+
 function openEditor(row = null) {
   formError.value = ''
+  reset()
   Object.assign(form, {
     name: row?.name || null,
     title: row?.title || '',
@@ -190,33 +200,30 @@ function openEditor(row = null) {
 function onFilePicked(event) {
   const file = event.target.files?.[0] || null
   formError.value = ''
+  clear('file')
+  form.file = null
   if (file && !DOCUMENT_EXTENSIONS.test(file.name)) {
-    formError.value = 'A document must be a PDF, a Word, Excel or PowerPoint file, or a PNG or JPEG image.'
     event.target.value = ''
-    form.file = null
+    set('file', 'A document must be a PDF, a Word, Excel or PowerPoint file, or a PNG or JPEG image.')
     return
   }
   if (file && file.size > DOCUMENT_MAX_BYTES) {
-    formError.value = 'That file is bigger than 20 MB. Pick a smaller one.'
     event.target.value = ''
-    form.file = null
+    set('file', 'That file is bigger than 20 MB. Pick a smaller one.')
     return
   }
   form.file = file
 }
 
 async function saveDocument() {
+  if (saving.value) return
   formError.value = ''
-  if (!form.title.trim()) {
-    formError.value = 'Give the document a title.'
-    return
-  }
-  if (form.source === 'file' && !form.file && !form.currentFile) {
-    formError.value = 'Pick a file to upload.'
-    return
-  }
-  if (form.source === 'link' && !form.url.trim()) {
-    formError.value = 'Add the link, starting with https://.'
+  reset()
+  ensure('title', form.title, 'Give the document a title.')
+  if (form.source === 'file') ensure('file', form.file || form.currentFile, 'Pick a file to upload.')
+  else ensure('url', form.url, 'Add the link, starting with https://.')
+  if (count.value) {
+    await focusFirst(editorForm)
     return
   }
   const params = {
@@ -468,17 +475,36 @@ async function confirmDelete() {
     >
       <template #body-content>
         <form
+          ref="editorForm"
           class="space-y-4"
+          novalidate
           data-testid="document-editor"
           @submit.prevent="saveDocument"
         >
-          <FormControl
-            v-model="form.title"
-            type="text"
-            label="Title"
-            maxlength="140"
-            required
-          />
+          <p
+            v-if="summary"
+            class="surface-alert p-3 text-sm"
+            role="alert"
+          >
+            {{ summary }}
+          </p>
+          <div>
+            <FormControl
+              v-model="form.title"
+              type="text"
+              label="Title"
+              maxlength="140"
+              required
+              v-bind="aria('title')"
+            />
+            <p
+              v-if="errors.title"
+              :id="errorId('title')"
+              class="mt-1 text-sm text-ink-red-4"
+            >
+              {{ errors.title }}
+            </p>
+          </div>
           <!-- Category and Date share one row. Both labels and controls use
                FormControl's own metrics (text-xs label, h-7 subtle field)
                so they line up; Category stays a native <select>, as in
@@ -590,9 +616,18 @@ async function confirmDelete() {
                 type="file"
                 :accept="DOCUMENT_ACCEPT"
                 class="block w-full cursor-pointer rounded-lg border border-dashed border-outline-gray-3 bg-surface-gray-1 p-2 text-sm text-ink-gray-7 hover:border-outline-gray-4 file:mr-3 file:h-7 file:cursor-pointer file:rounded file:border-0 file:bg-surface-white file:px-3 file:text-sm file:font-medium file:text-ink-gray-8 file:shadow-sm hover:file:bg-surface-gray-2"
-                aria-describedby="document-file-help"
+                aria-required="true"
+                :aria-invalid="errors.file ? 'true' : 'false'"
+                :aria-describedby="errors.file ? `document-file-help ${errorId('file')}` : 'document-file-help'"
                 @change="onFilePicked"
               >
+              <p
+                v-if="errors.file"
+                :id="errorId('file')"
+                class="text-sm text-ink-red-4"
+              >
+                {{ errors.file }}
+              </p>
               <p
                 id="document-file-help"
                 class="text-xs text-ink-gray-6"
@@ -603,13 +638,23 @@ async function confirmDelete() {
                 </template>
               </p>
             </div>
-            <FormControl
-              v-else
-              v-model="form.url"
-              type="url"
-              label="Link"
-              placeholder="https://"
-            />
+            <div v-else>
+              <FormControl
+                v-model="form.url"
+                type="url"
+                label="Link"
+                placeholder="https://"
+                required
+                v-bind="aria('url')"
+              />
+              <p
+                v-if="errors.url"
+                :id="errorId('url')"
+                class="mt-1 text-sm text-ink-red-4"
+              >
+                {{ errors.url }}
+              </p>
+            </div>
           </fieldset>
 
           <p
@@ -623,9 +668,10 @@ async function confirmDelete() {
             <Button
               variant="solid"
               type="submit"
-              :loading="saving"
+              :aria-disabled="saving ? 'true' : undefined"
+              :aria-busy="saving ? 'true' : undefined"
             >
-              {{ form.name ? 'Save changes' : 'Upload' }}
+              {{ saving ? 'Saving…' : form.name ? 'Save changes' : 'Upload' }}
             </Button>
             <Button
               variant="subtle"

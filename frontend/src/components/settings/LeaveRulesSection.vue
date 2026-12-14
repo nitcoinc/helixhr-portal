@@ -1,6 +1,7 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { createResource, FormControl, Button } from 'frappe-ui'
+import { useFieldErrors } from '@/lib/fieldErrors'
 
 // Plan 2026-10-06-001 U2 (R1, R2). The backdated leave rule used to live in
 // site config, where HR could not find it; this tab is the screen. The
@@ -15,6 +16,9 @@ const form = reactive({ backdated_grace_days: 1, backdated_exempt_role: '' })
 const awaitingRules = computed(() => !rules.data && !rules.error)
 const formError = ref('')
 const saved = ref(false)
+const formEl = ref(null)
+const { errors, errorId, aria, ensure, reset: resetErrors, clearOnChange, focusFirst } = useFieldErrors('leave-rules')
+clearOnChange('backdated_grace_days', () => form.backdated_grace_days)
 
 watch(
   () => rules.data,
@@ -38,8 +42,14 @@ const roleOptions = computed(() => {
 const save = createResource({ url: 'helixhr.api.save_leave_rules', method: 'POST' })
 
 async function submit() {
+  if (save.loading || awaitingRules.value) return
   formError.value = ''
   saved.value = false
+  resetErrors()
+  if (!ensure('backdated_grace_days', String(form.backdated_grace_days ?? ''), 'Enter how many working days back, 0 to 365.')) {
+    await focusFirst(formEl)
+    return
+  }
   try {
     const data = await save.submit({
       backdated_grace_days: form.backdated_grace_days,
@@ -82,14 +92,30 @@ async function submit() {
       </p>
     </div>
 
-    <div class="surface-card elev-1 space-y-4 p-4">
-      <FormControl
-        v-model="form.backdated_grace_days"
-        type="number"
-        label="Working days back"
-        :disabled="awaitingRules"
-        description="0 to 365. 0 means no backdating at all."
-      />
+    <form
+      ref="formEl"
+      class="surface-card elev-1 space-y-4 p-4"
+      novalidate
+      @submit.prevent="submit"
+    >
+      <div>
+        <FormControl
+          v-model="form.backdated_grace_days"
+          type="number"
+          label="Working days back"
+          :disabled="awaitingRules"
+          required
+          description="0 to 365. 0 means no backdating at all."
+          v-bind="aria('backdated_grace_days')"
+        />
+        <p
+          v-if="errors.backdated_grace_days"
+          :id="errorId('backdated_grace_days')"
+          class="mt-1 text-sm text-ink-red-4"
+        >
+          {{ errors.backdated_grace_days }}
+        </p>
+      </div>
       <div class="space-y-1.5">
         <label
           for="settings-leave-rules-role"
@@ -138,13 +164,13 @@ async function submit() {
         <Button
           variant="solid"
           theme="blue"
-          :loading="save.loading"
-          :disabled="awaitingRules"
-          @click="submit"
+          type="submit"
+          :aria-disabled="save.loading || awaitingRules ? 'true' : undefined"
+          :aria-busy="save.loading ? 'true' : undefined"
         >
-          Save
+          {{ save.loading ? 'Saving…' : 'Save' }}
         </Button>
       </div>
-    </div>
+    </form>
   </div>
 </template>

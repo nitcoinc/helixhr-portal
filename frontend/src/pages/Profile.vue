@@ -240,6 +240,7 @@ function discard() {
 }
 
 async function saveChanges() {
+  if (save.loading || !dirty.value) return
   saveError.value = ''
   const payload = Object.fromEntries(changedFields.value.map((field) => [field, form[field]]))
   try {
@@ -525,7 +526,15 @@ async function saveChanges() {
             >
               You can update
             </h3>
-            <div class="surface-card elev-1 space-y-4 p-4">
+            <!-- Enter in a field saves. The Save button is in the bar below and
+                 shows on every tab while edits are pending, so it calls
+                 `saveChanges` itself. Nothing here is required; the email
+                 field gets the browser's own check. -->
+            <form
+              id="profile-contact-form"
+              class="surface-card elev-1 space-y-4 p-4"
+              @submit.prevent="saveChanges"
+            >
               <div
                 v-for="row in EDITABLE_FIELDS"
                 :key="row.field"
@@ -537,7 +546,7 @@ async function saveChanges() {
                   :type="row.type"
                 />
               </div>
-            </div>
+            </form>
           </section>
         </template>
 
@@ -580,10 +589,11 @@ async function saveChanges() {
             <Button
               variant="solid"
               theme="blue"
-              :loading="save.loading"
+              :aria-disabled="save.loading ? 'true' : undefined"
+              :aria-busy="save.loading ? 'true' : undefined"
               @click="saveChanges"
             >
-              Save
+              {{ save.loading ? 'Saving…' : 'Save' }}
             </Button>
           </div>
         </div>

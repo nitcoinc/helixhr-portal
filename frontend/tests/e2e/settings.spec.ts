@@ -94,6 +94,39 @@ test('creating a usable leave type touches no more than the seven named fields',
   await expect(form.locator('input, textarea, select')).toHaveCount(7)
 })
 
+test('Holiday list: a missing name is marked on its field, and Enter in Name saves', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'hr', 'settings is an HR-only screen')
+
+  const saves: string[] = []
+  await page.route('**/api/method/helixhr.api.save_holiday_list', async (route) => {
+    saves.push(route.request().postData() || '')
+    await route.fulfill({ json: { message: {} } })
+  })
+  await page.goto('/helixhr/settings')
+  await page.getByTestId('settings-tab-holiday-lists').click()
+  await page.getByRole('button', { name: 'New holiday list' }).click()
+
+  const form = page.getByTestId('settings-holiday-list-form')
+  const name = form.getByRole('textbox', { name: 'Name (required)' })
+  await form.getByLabel('From date').fill('2031-01-01')
+  await form.getByLabel('To date').fill('2031-12-31')
+  await form.getByRole('button', { name: 'Save' }).click()
+
+  await expect(name).toHaveAttribute('aria-invalid', 'true')
+  await expect(name).toBeFocused()
+  const message = form.getByText('Give the list a name.')
+  await expect(name).toHaveAttribute('aria-describedby', (await message.getAttribute('id'))!)
+  expect(saves).toHaveLength(0)
+
+  await name.fill('E2E Enter list')
+  await expect(name).toHaveAttribute('aria-invalid', 'false')
+  await expect(message).toHaveCount(0)
+  const saved = page.waitForRequest('**/api/method/helixhr.api.save_holiday_list')
+  await name.press('Enter')
+  expect((await saved).postData()).toContain('E2E Enter list')
+  expect(saves).toHaveLength(1)
+})
+
 test('U2: the longest-single-request limit saves and shows on the row', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'hr', 'settings is an HR-only screen')
 

@@ -599,9 +599,13 @@ const reasonPlaceholder = computed(() =>
         :placeholder="reasonPlaceholder"
         :aria-label="reasonCopy.heading"
         required
+        aria-required="true"
+        :aria-invalid="reasonError ? 'true' : 'false'"
+        :aria-describedby="reasonError ? 'decision-reason-error' : undefined"
       />
       <p
         v-if="reasonError"
+        id="decision-reason-error"
         class="mt-1 text-sm font-medium text-ink-red-4"
         role="alert"
       >
