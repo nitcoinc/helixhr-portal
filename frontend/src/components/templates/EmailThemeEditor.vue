@@ -7,6 +7,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { createResource, Button } from 'frappe-ui'
 import AsyncState from '@/components/AsyncState.vue'
 import { uploadEmailThemeLogo } from '@/lib/api'
+import { toPlainError } from '@/lib/errorMap'
 
 const PRESETS = [
   { name: 'White', hex: '#FFFFFF' },
@@ -88,7 +89,7 @@ const dirty = computed(() => {
 })
 
 function messageOf(err, fallback) {
-  return String(err?.messages?.[0] || err?.message || fallback).replace(/<[^>]*>/g, '')
+  return toPlainError(err, fallback)
 }
 
 async function refreshPreview() {

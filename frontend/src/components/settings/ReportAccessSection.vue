@@ -4,6 +4,7 @@ import { Button, createResource } from 'frappe-ui'
 import { call } from '@/lib/api'
 import { session } from '@/lib/session'
 import Icon from '@/components/Icon.vue'
+import { toPlainError } from '@/lib/errorMap'
 
 // Plan 2026-10-04-001 U6 (R20, R21, resolved decision 14): who may run and
 // export each catalog report. HR Manager and Report Manager always may; HR
@@ -114,7 +115,7 @@ async function save() {
     resource.setData(await call('helixhr.api.save_report_access', { rows }))
     saved.value = `Saved ${count} ${count === 1 ? 'report' : 'reports'}.`
   } catch (failure) {
-    error.value = failure?.messages?.[0] || "Those changes didn't save. Try again."
+    error.value = toPlainError(failure, "Those changes didn't save. Try again.")
     // The server names the report it rejected ("Leave ledger: ...").
     const rejected = draft.value.find((row) => error.value.startsWith(`${row.label}:`))
     rejectedKey.value = rejected?.key || ''

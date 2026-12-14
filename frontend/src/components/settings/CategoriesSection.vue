@@ -2,6 +2,7 @@
 import { reactive, ref, watch } from 'vue'
 import { createResource, FormControl, Button } from 'frappe-ui'
 import { useFieldErrors } from '@/lib/fieldErrors'
+import { toPlainError } from '@/lib/errorMap'
 
 // P5-U14: the only two roles `HelixHRRequestCategory.validate()` accepts
 // (helixhr/helixhr/doctype/helixhr_request_category/helixhr_request_category.py,
@@ -74,7 +75,7 @@ async function submit() {
     emit('saved')
   } catch (error) {
     // P2-R25: a rejected save keeps every value the person typed.
-    formError.value = error?.messages?.[0] || 'Could not save that. Please try again.'
+    formError.value = toPlainError(error, 'Could not save that. Please try again.')
   }
 }
 </script>

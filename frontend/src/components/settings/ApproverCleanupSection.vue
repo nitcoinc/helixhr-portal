@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { createResource, Button } from 'frappe-ui'
 import { call } from '@/lib/api'
 import AsyncState from '@/components/AsyncState.vue'
+import { toPlainError } from '@/lib/errorMap'
 
 // Plan 2026-10-07-001 U4. Leave, expense and shift approvers follow Reports
 // to on every save; this screen fixes people saved before that rule (or
@@ -92,7 +93,7 @@ async function apply() {
     // manager moves to "Needs HR attention".
     await preview.reload()
   } catch (failure) {
-    error.value = failure?.messages?.[0] || "That didn't apply. Nothing was changed for the people still listed -- try again."
+    error.value = toPlainError(failure, "That didn't apply. Nothing was changed for the people still listed -- try again.")
   } finally {
     applying.value = false
     confirming.value = false

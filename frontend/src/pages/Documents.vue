@@ -11,6 +11,7 @@ import { call, saveDocumentWithFile } from '@/lib/api'
 import { formatDate, today } from '@/lib/dates'
 import { groupDocuments } from '@/lib/documentGroups'
 import { useFieldErrors } from '@/lib/fieldErrors'
+import { toPlainError } from '@/lib/errorMap'
 
 // P2-U8 step 6 / P2-R19 / P2-AE2. One session-scoped read.
 //
@@ -243,7 +244,7 @@ async function saveDocument() {
     await documents.reload()
     showTab(form.category === 'General' ? 'general' : 'important')
   } catch (error) {
-    formError.value = error?.messages?.[0] || 'Could not save the document. Please try again.'
+    formError.value = toPlainError(error, 'Could not save the document. Please try again.')
   } finally {
     saving.value = false
   }
@@ -261,7 +262,7 @@ async function confirmDelete() {
     pendingDelete.value = null
     await documents.reload()
   } catch (error) {
-    deleteError.value = error?.messages?.[0] || 'Could not delete the document. Please try again.'
+    deleteError.value = toPlainError(error, 'Could not delete the document. Please try again.')
   } finally {
     deleting.value = false
   }

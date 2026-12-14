@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import { Button } from 'frappe-ui'
 import { call } from '@/lib/api'
 import MaskedValue from '@/components/MaskedValue.vue'
+import { toPlainError } from '@/lib/errorMap'
 
 // Plan 2026-10-02-001 U14 (R28). HR's half of a profile correction: the
 // field, masked current -> masked proposed, the proof, and a logged Reveal.
@@ -60,7 +61,7 @@ async function reveal(row) {
     revealed.value = { ...revealed.value, [keyOf(row)]: value }
     timers[keyOf(row)] = setTimeout(() => hide(row), REVEAL_SECONDS * 1000)
   } catch (error) {
-    revealError.value = error?.messages?.[0] || 'The full value couldn’t be shown. Try again.'
+    revealError.value = toPlainError(error, 'The full value couldn’t be shown. Try again.')
   } finally {
     revealing.value = false
     confirming.value = undefined

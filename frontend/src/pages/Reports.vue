@@ -19,6 +19,7 @@ import { ALL_COMPANIES, fromQuery, toQuery } from '@/lib/reportQuery'
 import { roundHours } from '@/lib/hours'
 import { sortMessage } from '@/lib/sortAria'
 import { readRecentReports, recordRecentReport } from '@/lib/recentReports'
+import { toPlainError } from '@/lib/errorMap'
 
 // Plan 2026-10-04-001 U4. Two routes, one page:
 //   /reports              the catalog: what `get_report_catalog` says this
@@ -243,7 +244,7 @@ const dataRows = computed(() => (result.value?.rows || []).filter((row) => row._
 const runMessage = computed(() => {
   const error = reportResource.error
   if (!error || /PermissionError/.test(error.exc_type || '')) return ''
-  if (error.exc_type === 'ValidationError') return error.messages?.[0] || 'That report could not run.'
+  if (error.exc_type === 'ValidationError') return toPlainError(error, 'That report could not run.')
   return ''
 })
 
@@ -285,7 +286,7 @@ async function openInDesk() {
     })
     window.open(url, '_blank', 'noopener')
   } catch (error) {
-    openError.value = error?.messages?.[0] || "That report didn't open. Try again."
+    openError.value = toPlainError(error, "That report didn't open. Try again.")
   } finally {
     opening.value = false
   }

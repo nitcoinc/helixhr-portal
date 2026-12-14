@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, watch, nextTick, useId } from 'vue'
 import { createResource, Dialog, FormControl, Button } from 'frappe-ui'
-import { FALLBACK_ERROR, toPlainMessage } from '@/lib/errorMap'
+import { FALLBACK_ERROR, toPlainError } from '@/lib/errorMap'
 import { addCalendarDays, formatDate, formatDateRange } from '@/lib/dates'
 import { useFieldErrors } from '@/lib/fieldErrors'
 import { shiftHours } from '@/lib/roster'
@@ -374,7 +374,7 @@ async function run(write) {
     emit('changed')
     open.value = false
   } catch (e) {
-    error.value = toPlainMessage(e?.messages?.[0] ?? e?.message) || FALLBACK_ERROR
+    error.value = toPlainError(e)
   } finally {
     sending.value = false
   }

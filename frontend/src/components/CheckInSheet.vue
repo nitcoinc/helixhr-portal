@@ -10,6 +10,7 @@ import {
   GEO_UNAVAILABLE,
   GEO_UNSUPPORTED,
 } from '@/lib/geolocation'
+import { toPlainError } from '@/lib/errorMap'
 
 // P3-U4 step 4 / P3-R5, P3-R6, P3-KTD4. The punch sheet.
 //
@@ -111,10 +112,7 @@ const accuracyLabel = computed(() => {
 const DISTANCE_MESSAGE = /within\s+[\d.]+\s*met(er|re)s?\s+of your shift location/i
 
 function plainError(error) {
-  const raw = error?.messages?.[0] || error?.message || ''
-  return String(raw)
-    .replace(/<[^>]*>/g, '')
-    .trim()
+  return toPlainError(error, '')
 }
 
 // P3-R6. One fix per opening of the sheet, and only the current opening's

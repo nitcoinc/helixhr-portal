@@ -2,6 +2,7 @@
 import { reactive, ref } from 'vue'
 import { createResource, FormControl, Button } from 'frappe-ui'
 import { useFieldErrors } from '@/lib/fieldErrors'
+import { toPlainError } from '@/lib/errorMap'
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -113,7 +114,7 @@ async function submit() {
     editing.value = null
     emit('saved')
   } catch (error) {
-    formError.value = error?.messages?.[0] || 'Could not save that. Please try again.'
+    formError.value = toPlainError(error, 'Could not save that. Please try again.')
   }
 }
 </script>

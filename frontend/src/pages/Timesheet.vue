@@ -23,6 +23,7 @@ import { FULL_WEEK_HOURS as DEFAULT_FULL_WEEK_HOURS, WEEKDAYS, barHeight } from 
 import { TONE } from '@/lib/statusBadge'
 import { copyWeekNote, copyWeekRows } from '@/lib/copyWeek'
 import { useIsDesktop } from '@/lib/useIsDesktop'
+import { toPlainError } from '@/lib/errorMap'
 
 // P2-U6 / P2-R12 / P2-AE5. `/timesheet` and `/timesheet/:weekStart` are the
 // same component: the week is a route parameter, so refresh and browser Back
@@ -307,7 +308,7 @@ async function copyPreviousWeek() {
     // replaced by nothing.
     if (copied.rows.length) lines.value = linesFrom(copied.rows, monday.value)
   } catch (e) {
-    error.value = e?.messages?.[0] || 'Could not read last week.'
+    error.value = toPlainError(e, 'Could not read last week.')
   }
 }
 
@@ -405,7 +406,7 @@ async function sendChangeRequest() {
     changeComment.value = ''
     await reloadWeek()
   } catch (e) {
-    error.value = e?.messages?.[0] || 'Could not send the request.'
+    error.value = toPlainError(e, 'Could not send the request.')
   } finally {
     raisingChange.value = false
   }
@@ -419,7 +420,7 @@ async function withdrawChangeRequest() {
     await withdrawChange.submit({ name: changeRequest.value.name })
     await reloadWeek()
   } catch (e) {
-    error.value = e?.messages?.[0] || 'Could not withdraw the request.'
+    error.value = toPlainError(e, 'Could not withdraw the request.')
   } finally {
     withdrawingChange.value = false
   }
@@ -438,7 +439,7 @@ async function recallWeek() {
     })
     await reloadWeek()
   } catch (e) {
-    error.value = e?.messages?.[0] || 'Could not recall this week.'
+    error.value = toPlainError(e, 'Could not recall this week.')
   } finally {
     recalling.value = false
   }
@@ -453,7 +454,7 @@ async function saveDraft() {
     await reloadWeek()
     savedAt.value = Date.now()
   } catch (e) {
-    error.value = e?.messages?.[0] || 'Could not save. Please check your rows.'
+    error.value = toPlainError(e, 'Could not save. Please check your rows.')
   } finally {
     submitting.value = false
   }
@@ -481,7 +482,7 @@ async function submitWeek() {
     await reloadWeek()
     savedAt.value = Date.now()
   } catch (e) {
-    error.value = e?.messages?.[0] || 'Could not send this week.'
+    error.value = toPlainError(e, 'Could not send this week.')
   } finally {
     submitting.value = false
   }

@@ -12,7 +12,7 @@ import SheetActions from '@/components/SheetActions.vue'
 import RelieveSheet from '@/components/people/RelieveSheet.vue'
 import { call } from '@/lib/api'
 import { formatDate, isDueBy } from '@/lib/dates'
-import { FALLBACK_ERROR, toPlainMessage } from '@/lib/errorMap'
+import { toPlainError } from '@/lib/errorMap'
 import { notify } from '@/lib/notify'
 import { employeeNumberAddsNothing, fieldOptions, filterByField, sortRows } from '@/lib/lists'
 import { serialReload } from '@/lib/serialReload'
@@ -307,12 +307,12 @@ async function submitEdit() {
     person.data = { ...person.data, employee: updated }
     editingCard.value = null
   } catch (error) {
-    editError.value = error?.messages?.[0] || 'Could not save that. Please try again.'
+    editError.value = toPlainError(error, 'Could not save that. Please try again.')
   }
 }
 
 function plainError(error) {
-  return toPlainMessage(error?.messages?.[0] ?? error?.message) || FALLBACK_ERROR
+  return toPlainError(error)
 }
 
 // --- login (plan 2026-10-22-001 U5: R4, R7) ---------------------------------

@@ -5,6 +5,7 @@ import AsyncState from '@/components/AsyncState.vue'
 import SheetActions from '@/components/SheetActions.vue'
 import { attachToRequest } from '@/lib/api'
 import { useFieldErrors } from '@/lib/fieldErrors'
+import { toPlainError } from '@/lib/errorMap'
 
 // P2-U8. The new-request sheet.
 //
@@ -126,7 +127,7 @@ function onFileChange(e) {
 }
 
 function plainError(e, fallback) {
-  return e?.messages?.[0] || fallback
+  return toPlainError(e, fallback)
 }
 
 // A reverse proxy that gives up on a slow POST answers 408 (Request Timeout)

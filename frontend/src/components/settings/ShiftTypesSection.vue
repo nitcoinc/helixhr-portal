@@ -2,6 +2,7 @@
 import { reactive, ref } from 'vue'
 import { createResource, FormControl, Button } from 'frappe-ui'
 import { useFieldErrors } from '@/lib/fieldErrors'
+import { toPlainError } from '@/lib/errorMap'
 
 // P5-KTD12: name, start time, end time, and the check-in/check-out window
 // (both stored as minutes on Shift Type -- HRMS's own field shape).
@@ -82,7 +83,7 @@ async function submit() {
     editing.value = null
     emit('saved')
   } catch (error) {
-    formError.value = error?.messages?.[0] || 'Could not save that. Please try again.'
+    formError.value = toPlainError(error, 'Could not save that. Please try again.')
   }
 }
 </script>

@@ -9,6 +9,7 @@ import CelebrationEditor from '@/components/templates/CelebrationEditor.vue'
 import EmailThemeEditor from '@/components/templates/EmailThemeEditor.vue'
 import { useIsDesktop } from '@/lib/useIsDesktop'
 import { repeatSafe } from '@/lib/repeatSafe'
+import { toPlainError } from '@/lib/errorMap'
 
 // Plan 2026-10-02-001 U10 (R15, R18): every email the portal sends, in three
 // groups -- the shared theme, the message templates, and celebrations &
@@ -110,8 +111,7 @@ onBeforeRouteLeave(() =>
 )
 
 function messageOf(error, fallback) {
-  const text = error?.messages?.[0] || error?.message || fallback
-  return String(text).replace(/<[^>]*>/g, '')
+  return toPlainError(error, fallback)
 }
 
 // A save refusal names its field ("Subject: ..." / "Body, line 3: ...");

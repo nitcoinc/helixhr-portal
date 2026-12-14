@@ -8,6 +8,7 @@ import { call } from '@/lib/api'
 import { listWords, pickerOffer, pickerSearchLimit } from '@/lib/projects'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
 import { useSheetClose } from '@/lib/useSheetClose'
+import { toPlainError } from '@/lib/errorMap'
 
 // Plan 2026-10-31-001 U6 (R5-R7). Add several people to a project in one
 // `add_project_members` call: picked from a search, or whole departments.
@@ -196,7 +197,7 @@ async function add(params) {
       chosenDepartments.value = []
     }
   } catch (failure) {
-    error.value = failure?.messages?.[0] || 'Could not add those people. Please try again.'
+    error.value = toPlainError(failure, 'Could not add those people. Please try again.')
   } finally {
     sending.value = false
   }

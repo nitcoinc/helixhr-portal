@@ -2,6 +2,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { createResource, FormControl, Button } from 'frappe-ui'
 import { useFieldErrors } from '@/lib/fieldErrors'
+import { toPlainError } from '@/lib/errorMap'
 
 // Plan 2026-10-06-001 U2 (R1, R2). The backdated leave rule used to live in
 // site config, where HR could not find it; this tab is the screen. The
@@ -64,7 +65,7 @@ async function submit() {
     rules.setData(data)
     saved.value = true
   } catch (error) {
-    formError.value = error?.messages?.[0] || 'Could not save that. Please try again.'
+    formError.value = toPlainError(error, 'Could not save that. Please try again.')
   }
 }
 </script>

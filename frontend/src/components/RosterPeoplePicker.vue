@@ -8,7 +8,7 @@
 import { computed, ref, watch } from 'vue'
 import SearchField from '@/components/SearchField.vue'
 import { call } from '@/lib/api'
-import { FALLBACK_ERROR, toPlainMessage } from '@/lib/errorMap'
+import { toPlainError } from '@/lib/errorMap'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
 
 const props = defineProps({
@@ -46,7 +46,7 @@ watch(results, (value) => {
   total.value = value.total
 })
 watch(error, (value) => {
-  failed.value = value ? toPlainMessage(value?.messages?.[0] ?? value?.message) || FALLBACK_ERROR : ''
+  failed.value = value ? toPlainError(value) : ''
 })
 
 async function more() {
@@ -56,7 +56,7 @@ async function more() {
     people.value = [...people.value, ...next.rows]
     total.value = next.total
   } catch (e) {
-    failed.value = toPlainMessage(e?.messages?.[0] ?? e?.message) || FALLBACK_ERROR
+    failed.value = toPlainError(e)
   } finally {
     loadingMore.value = false
   }

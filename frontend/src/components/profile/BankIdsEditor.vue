@@ -14,6 +14,7 @@ import {
   seenStates,
   stagedChanges,
 } from '@/lib/profileChanges'
+import { toPlainError } from '@/lib/errorMap'
 
 // Plan 2026-11-03-001 U9 (R11-R14, R17; review B7-B9). The Bank & IDs tab in
 // edit mode: every field the site has, one Send for all of it.
@@ -163,8 +164,7 @@ async function send() {
     errors.value = placeErrors([
       {
         message:
-          error?.messages?.[0] ||
-          'We couldn’t send that. It may already have gone through — check your profile and Requests before sending again.',
+          toPlainError(error, 'We couldn’t send that. It may already have gone through — check your profile and Requests before sending again.'),
       },
     ])
     await nextTick()

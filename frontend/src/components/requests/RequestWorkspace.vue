@@ -21,6 +21,7 @@ import { notify } from '@/lib/notify'
 import { slaOverLabel } from '@/lib/requests'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
 import { getReasonCopy } from '@/lib/workKinds'
+import { toPlainError } from '@/lib/errorMap'
 
 // Plan 2026-10-17-001 U8 (R21, KTD14). The handler's workspace -- the Team
 // inbox and the request being worked on -- moved out of `pages/Requests.vue`
@@ -254,7 +255,7 @@ async function attachReplyFile(event) {
     await attachToRequestReply(file, { name: workSelected.value.name })
     workDetail.fetch()
   } catch (error) {
-    attachReplyError.value = error?.messages?.[0] || 'That file did not upload.'
+    attachReplyError.value = toPlainError(error, 'That file did not upload.')
   } finally {
     attachingReply.value = false
   }
@@ -292,7 +293,7 @@ async function decide(action) {
     loadWork()
   } catch (error) {
     reasonError.value =
-      error?.messages?.[0] || "That didn't go through. Reload and try again."
+      toPlainError(error, "That didn't go through. Reload and try again.")
   } finally {
     workActing.value = ''
   }
@@ -327,7 +328,7 @@ async function pickUp(row) {
       expected_state: row.status,
     })
   } catch (error) {
-    notify.error(error?.messages?.[0] || "That didn't go through. Reload and try again.")
+    notify.error(toPlainError(error, "That didn't go through. Reload and try again."))
     await loadWork().catch(() => {})
     pickingUp.value = ''
     return

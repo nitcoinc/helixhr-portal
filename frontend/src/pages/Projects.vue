@@ -28,6 +28,7 @@ import {
 import { ariaSortValue, sortArrow, sortMessage } from '@/lib/sortAria'
 import { useIsDesktop } from '@/lib/useIsDesktop'
 import { useSheetClose } from '@/lib/useSheetClose'
+import { toPlainError } from '@/lib/errorMap'
 
 // P7-U5 / P7-R1-R3. Administer the projects a caller can reach, per
 // `resolve_project_scope` -- a HelixHR Delivery Manager sees exactly the
@@ -227,7 +228,7 @@ async function submitCreate() {
     projects.reload()
     router.push(`/projects/${created.name}`)
   } catch (error) {
-    createError.value = error?.messages?.[0] || 'Could not create that project. Please try again.'
+    createError.value = toPlainError(error, 'Could not create that project. Please try again.')
   }
 }
 

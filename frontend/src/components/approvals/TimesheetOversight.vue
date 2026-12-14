@@ -11,6 +11,7 @@ import SegmentedChips from '@/components/SegmentedChips.vue'
 import { session } from '@/lib/session'
 import { formatDate, formatDateTime } from '@/lib/dates'
 import { APPROVER_REASON_TEXT } from '@/lib/approvalLanes'
+import { toPlainError } from '@/lib/errorMap'
 
 const overdueOnly = ref(false)
 const pending = createResource({
@@ -69,7 +70,7 @@ async function sendReminder() {
   } catch (error) {
     results.value = {
       ...results.value,
-      [group.key]: { ok: false, text: error?.messages?.[0] || "That reminder didn't send. Try again." },
+      [group.key]: { ok: false, text: toPlainError(error, "That reminder didn't send. Try again.") },
     }
     confirming.value = null
     pending.reload()

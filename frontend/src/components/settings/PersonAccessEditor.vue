@@ -2,7 +2,7 @@
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { Button, createResource } from 'frappe-ui'
 import { call } from '@/lib/api'
-import { FALLBACK_ERROR, toPlainMessage } from '@/lib/errorMap'
+import { FALLBACK_ERROR, toPlainError } from '@/lib/errorMap'
 import { formatDateTime } from '@/lib/dates'
 import { useFieldErrors } from '@/lib/fieldErrors'
 import { notify } from '@/lib/notify'
@@ -238,7 +238,7 @@ async function confirm(reason) {
     emit('saved')
     person.reload()
   } catch (failure) {
-    const message = toPlainMessage(failure?.messages?.[0] ?? failure?.message ?? '')
+    const message = toPlainError(failure, '')
     if (failure?.exc_type === 'TimestampMismatchError' || message.startsWith('Someone changed this person')) {
       stale.value = true
     } else {

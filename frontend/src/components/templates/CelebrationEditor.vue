@@ -11,6 +11,7 @@ import { useFieldErrors } from '@/lib/fieldErrors'
 import { session } from '@/lib/session'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
 import TabBar from '@/components/TabBar.vue'
+import { toPlainError } from '@/lib/errorMap'
 
 const props = defineProps({
   company: { type: String, required: true },
@@ -185,7 +186,7 @@ async function submit() {
     await setup.reload()
     emit('saved')
   } catch (error) {
-    formError.value = error?.messages?.[0] || 'Could not save that. Please try again.'
+    formError.value = toPlainError(error, 'Could not save that. Please try again.')
   }
 }
 
@@ -208,7 +209,7 @@ async function resetToDefault() {
     await setup.reload()
     edit(event)
   } catch (error) {
-    formError.value = error?.messages?.[0] || 'Could not reset that. Please try again.'
+    formError.value = toPlainError(error, 'Could not reset that. Please try again.')
   }
 }
 
@@ -234,7 +235,7 @@ async function refreshPreview() {
     preview.subject = result.subject
   } catch (error) {
     preview.html = ''
-    preview.error = error?.messages?.[0] || 'Something went wrong.'
+    preview.error = toPlainError(error, 'Something went wrong.')
   }
 }
 
@@ -254,7 +255,7 @@ async function sendTest() {
     testStatus.value =
       error?.exc_type === 'RateLimitExceededError'
         ? 'Too many test emails. Wait a few minutes and try again.'
-        : `Test not sent: ${error?.messages?.[0] || 'something went wrong.'}`
+        : `Test not sent: ${toPlainError(error, 'something went wrong.')}`
   }
 }
 

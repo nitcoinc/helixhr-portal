@@ -4,6 +4,7 @@ import SearchField from '@/components/SearchField.vue'
 import { call } from '@/lib/api'
 import { formatDateTime } from '@/lib/dates'
 import { summarizeExportFilters } from '@/lib/exportFilters'
+import { toPlainError } from '@/lib/errorMap'
 
 // Plan 2026-10-04-001 U5 (resolved decision 14): who exported what, for HR
 // Manager, System Manager and Portal Admin. `get_export_log` is the gate and returns
@@ -33,7 +34,7 @@ async function load() {
     hasMore.value = out.has_more
     loaded.value = true
   } catch (failure) {
-    error.value = failure?.messages?.[0] || "The export log didn't load. Try again."
+    error.value = toPlainError(failure, "The export log didn't load. Try again.")
   } finally {
     loading.value = false
   }

@@ -3,6 +3,7 @@ import { nextTick, onBeforeUnmount, ref, useId } from 'vue'
 import { call } from '@/lib/api'
 import { notify } from '@/lib/notify'
 import { useDismissable } from '@/lib/useDismissable'
+import { toPlainError } from '@/lib/errorMap'
 
 // Plan 2026-10-04-001 U5 (resolved decisions 3 and 14). Export is two calls:
 // POST `request_export` builds the file and returns a one-time token, then a
@@ -65,7 +66,7 @@ async function loadExports() {
       }
     }
   } catch (failure) {
-    exportsError.value = failure?.messages?.[0] || "Your exports didn't load. Try again."
+    exportsError.value = toPlainError(failure, "Your exports didn't load. Try again.")
   }
   clearTimeout(pollTimer)
   pollTimer = myExports.value.some(isActive) ? setTimeout(loadExports, POLL_MS) : null
@@ -114,7 +115,7 @@ async function exportAs(format) {
       loadExports()
     }
   } catch (failure) {
-    error.value = failure?.messages?.[0] || "That export didn't work. Try again."
+    error.value = toPlainError(failure, "That export didn't work. Try again.")
   } finally {
     working.value = ''
     // The button was disabled while the file was built; it is the one stable

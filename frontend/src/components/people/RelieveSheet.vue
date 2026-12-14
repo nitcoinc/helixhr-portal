@@ -2,7 +2,7 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { createResource, Dialog, Button } from 'frappe-ui'
 import SheetActions from '@/components/SheetActions.vue'
-import { FALLBACK_ERROR, toPlainMessage } from '@/lib/errorMap'
+import { toPlainError } from '@/lib/errorMap'
 import { formatDate, isDueBy } from '@/lib/dates'
 import { useSheetClose } from '@/lib/useSheetClose'
 
@@ -134,7 +134,7 @@ async function save() {
     open.value = false
   } catch (e) {
     // Back to the form, so whatever the server refused can be fixed there.
-    error.value = toPlainMessage(e?.messages?.[0] ?? e?.message) || FALLBACK_ERROR
+    error.value = toPlainError(e)
     step.value = 'form'
   }
 }
