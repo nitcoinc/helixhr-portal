@@ -59,7 +59,8 @@ watch(
     if (state === 'waiting') {
       await nextTick()
       const el = document.getElementById('waiting-group')
-      if (el) el.scrollIntoView({ behavior: 'smooth' })
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      if (el) el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' })
     }
   },
   { immediate: true },

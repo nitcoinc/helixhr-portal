@@ -146,14 +146,14 @@ function tabClass(tab) {
   const selected = isSelected(tab)
   if (!line.value) {
     return [
-      'relative flex cursor-pointer flex-col items-center gap-1 border-r border-white/10 px-1 pb-2 pt-2.5 last:border-r-0 hover:bg-white/10 focus-visible:[outline-offset:-3px]',
+      'relative flex cursor-pointer flex-col items-center gap-1 border-r border-white/10 px-1 pb-2 pt-2.5 last:border-r-0 hover:bg-white/10 active:bg-white/20 focus-visible:[outline-offset:-3px]',
       selected ? 'bg-white/15' : '',
       tab.class,
     ]
   }
   return [
     // The ring sits inside the tab: outside it, the scroller would clip it.
-    'flex min-h-11 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap border-b-2 px-3 text-sm font-medium focus-visible:[outline-offset:-3px]',
+    'flex min-h-11 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap border-b-2 px-3 text-sm font-medium active:bg-surface-gray-2 focus-visible:[outline-offset:-3px]',
     selected ? 'border-heading text-ink-gray-9' : 'border-transparent text-ink-gray-6 hover:text-ink-gray-9',
     tab.class,
   ]

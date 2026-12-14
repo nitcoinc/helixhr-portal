@@ -24,6 +24,9 @@ const FRAPPE_UI_TRANSITIVE = [
 
 module.exports = {
   presets: [require('frappe-ui/tailwind')],
+  // `hover:` only where a pointer can hover. Without it a tapped row keeps its
+  // hover fill on a phone until the next tap elsewhere.
+  future: { hoverOnlyWhenSupported: true },
   content: [
     './index.html',
     './src/**/*.{vue,js,ts,jsx,tsx}',

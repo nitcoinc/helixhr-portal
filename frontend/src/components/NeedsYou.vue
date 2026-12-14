@@ -386,5 +386,6 @@ async function opened(item) {
   scrollbar-gutter: stable;
   padding-right: 0.25rem;
   border-bottom: 1px solid var(--outline-gray-2);
+  overscroll-behavior: contain;
 }
 </style>

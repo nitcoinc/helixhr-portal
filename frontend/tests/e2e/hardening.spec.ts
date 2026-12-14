@@ -1,4 +1,4 @@
-import { test, expect, request, Page } from './fixtures'
+import { test, expect, request, Locator, Page } from './fixtures'
 
 // P2-U9: the gates that are cheap enough to run on every pass.
 //
@@ -31,6 +31,24 @@ const LAZY_ROUTES = [
   // redirect itself.
   { path: '/helixhr/my-projects', chunk: 'MyProjects' },
 ]
+
+/** Press Tab until `target` holds focus, so `:focus-visible` is the keyboard's
+ * and not a script's. */
+async function tabTo(page: Page, target: Locator, presses = 60) {
+  for (let press = 0; press < presses; press += 1) {
+    await page.keyboard.press('Tab')
+    if (await target.evaluate((node) => node === document.activeElement)) return
+  }
+  throw new Error(`Tab never reached the target in ${presses} presses`)
+}
+
+/** The outline the browser actually draws on `target`. */
+function ringOf(target: Locator) {
+  return target.evaluate((node) => {
+    const style = getComputedStyle(node)
+    return { style: style.outlineStyle, color: style.outlineColor, width: style.outlineWidth }
+  })
+}
 
 function scriptUrls(page: Page) {
   const urls: string[] = []
@@ -302,6 +320,129 @@ test.describe('employee', () => {
     for (let index = 0; index < count; index += 1) {
       const box = await links.nth(index).boundingBox()
       expect(box!.height, `leave row link ${index} is ${box!.height}px tall`).toBeGreaterThanOrEqual(44)
+    }
+  })
+
+  // The focus ring, the 2px fallback corner, touch input size, reduced motion
+  // and keyboard scrolling all come from index.css, so each is read off the
+  // computed style of the shipped page rather than the stylesheet text.
+  test('keyboard focus shows the portal ring on a frappe-ui Button and a dialog close', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/helixhr/leave')
+    await page.getByRole('button', { name: 'Ask for leave' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Ask for leave' })
+    await expect(dialog).toBeVisible()
+
+    for (const target of [dialog.getByRole('button', { name: 'Close' }), dialog.getByRole('button', { name: 'Cancel' })]) {
+      await tabTo(page, target)
+      expect(await ringOf(target)).toEqual({ style: 'solid', color: 'rgb(26, 23, 20)', width: '3px' })
+    }
+  })
+
+  test('keyboard focus inside the field is the signal yellow', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/helixhr/timesheet')
+    const next = page.getByRole('button', { name: 'Next week' })
+    await expect(next).toBeVisible()
+    await tabTo(page, next)
+    expect(await ringOf(next)).toEqual({ style: 'solid', color: 'rgb(255, 210, 74)', width: '3px' })
+  })
+
+  test('a programmatic focus target is not ringed, and a rounded control keeps its radius on focus', async ({ page }) => {
+    await page.goto('/helixhr/')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    // Route changes focus <main tabindex="-1">; after a keyboard navigation
+    // that focus matches :focus-visible, and it must stay quiet.
+    await page.keyboard.press('Tab')
+    await page.locator('main').focus()
+    expect(await ringOf(page.locator('main'))).toMatchObject({ color: 'rgba(0, 0, 0, 0)' })
+
+    await page.evaluate(() => {
+      const chip = document.createElement('button')
+      chip.id = 'probe-chip'
+      chip.className = 'rounded-full border px-4'
+      chip.textContent = 'chip'
+      document.body.append(chip)
+    })
+    const chip = page.locator('#probe-chip')
+    await tabTo(page, chip)
+    expect(await chip.evaluate((node) => getComputedStyle(node).borderRadius)).toBe('9999px')
+  })
+
+  test('form controls are at least 16px under a coarse pointer, so iOS does not zoom', async ({ browser }) => {
+    const context = await browser.newContext({
+      storageState: 'tests/.auth/employee.json',
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    })
+    const page = await context.newPage()
+    await page.goto('/helixhr/profile/contact')
+    const mobile = page.getByTestId('profile-editable-cell_number').getByLabel('Mobile')
+    await expect(mobile).toBeVisible()
+    expect(await mobile.evaluate((node) => parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(16)
+    await context.close()
+  })
+
+  test('reduced motion slows a spinner without stopping it and keeps colour transitions', async ({ browser }) => {
+    const context = await browser.newContext({
+      storageState: 'tests/.auth/employee.json',
+      viewport: { width: 390, height: 844 },
+      reducedMotion: 'reduce',
+    })
+    const page = await context.newPage()
+    await page.goto('/helixhr/leave')
+    await expect(page.getByRole('heading', { level: 1, name: 'Leave' })).toBeVisible()
+
+    await page.evaluate(() => {
+      const spinner = document.createElement('span')
+      spinner.id = 'probe-spinner'
+      spinner.className = 'animate-spin'
+      document.body.append(spinner)
+    })
+    const spin = await page.locator('#probe-spinner').evaluate((node) => {
+      const animation = node.getAnimations()[0]
+      return { state: animation?.playState, seconds: parseFloat(getComputedStyle(node).animationDuration) }
+    })
+    expect(spin.state).toBe('running')
+    expect(spin.seconds).toBeGreaterThan(1)
+
+    const link = page.locator('a:visible').first()
+    await expect(link).toBeVisible()
+    expect(await link.evaluate((node) => getComputedStyle(node).transitionDuration)).toBe('0.2s')
+
+    // The sheet's scale-in is movement, so it is off here.
+    await page.getByRole('button', { name: 'Ask for leave' }).click()
+    const sheet = page.locator('.dialog-content')
+    await expect(sheet).toBeVisible()
+    expect(await sheet.evaluate((node) => getComputedStyle(node).animationName)).toBe('none')
+    await context.close()
+  })
+
+  test('keyboard focus on a long form never lands under the fixed bars at 390x844', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/helixhr/profile/contact')
+    await page.waitForLoadState('networkidle')
+    // A value this run has not used, so the sticky action bar is on screen.
+    await page
+      .getByTestId('profile-editable-cell_number')
+      .getByLabel('Mobile')
+      .fill(`+1-555-${String(Date.now() % 10000).padStart(4, '0')}`)
+    const bar = page.locator('.action-bar')
+    await expect(bar).toBeVisible()
+
+    for (let press = 0; press < 40; press += 1) {
+      await page.keyboard.press('Tab')
+      const covered = await page.evaluate(() => {
+        const focused = document.activeElement as HTMLElement
+        if (!focused || focused === document.body) return null
+        // The bars themselves, and the links in them, are what covers.
+        if (focused.closest('.action-bar, nav[aria-label="Main"], header')) return null
+        const barTop = document.querySelector('.action-bar')!.getBoundingClientRect().top
+        const bottom = focused.getBoundingClientRect().bottom
+        return bottom > barTop + 1 ? `${focused.tagName} ends at ${bottom}, bar starts at ${barTop}` : null
+      })
+      expect(covered, `Tab ${press + 1}`).toBeNull()
     }
   })
 })

@@ -45,6 +45,40 @@ against the field** — invisible on the side nav and the phone tab bar, which i
 navigation actually lives. It is done with two `outline-color` rules rather than a layered ring
 because frappe-ui's own `focus-visible` utilities set `box-shadow`, which silently overrode a halo.
 
+The ring reaches frappe-ui's own controls too. Its Button and its Dialog close carry
+`focus:outline-none`, which beat the portal ring and left only a `box-shadow` ring measuring 1.43:1
+on paper. `index.css` has a rule for `.focus\:outline-none:focus-visible` that puts the same ring
+back (and the yellow one inside the field). Tailwind emits its `focus:` utilities after the
+stylesheet's own rules, so that rule wins on specificity, not on source order: do not "fix" it by
+moving it. A `tabindex="-1"` element (the main region, a heading focused after a route change) is
+a target for scripts, not a control, and stays unringed. The 2px corner is `:where(:focus-visible)`,
+zero specificity, so a pill chip or a rounded row keeps its own radius while focused.
+
+### Form fields, placeholders and touch
+
+- **Field edges are `--ink-gray-4`** (5.46 on white, 4.63 on paper). frappe-ui's subtle inputs paint
+  their border the same colour as their fill, and the raw inputs used `outline-gray-2`; both were
+  1.1-1.4:1, so a field was close to invisible. One element-selector rule in `index.css` covers
+  `input`, `select` and `textarea`; a checkbox or radio keeps its own. Custom checkbox boxes and
+  switch tracks that are drawn by hand use `--ink-gray-5` (the same value) through
+  `border-[color:var(--ink-gray-5)]`, the trick the legends use, because `border-ink-*` generates nothing.
+- **Placeholders are `--ink-gray-6`.** frappe-ui puts `placeholder-ink-gray-4` on a subtle control,
+  which sits on `surface-gray-2` (4.23:1) and, hovered, `surface-gray-3` (3.71:1).
+- **Under a coarse pointer a form control is `font-size: max(1rem, 1em)`.** iOS Safari zooms the page
+  when a focused control is under 16px, and frappe-ui's inputs are 13-14px.
+- A textarea grows with its text where `field-sizing: content` exists (Chromium); elsewhere it keeps
+  its `rows` and the resize handle.
+- `hover:` utilities compile to `@media (hover: hover)` (`future.hoverOnlyWhenSupported`), so a tapped
+  row does not keep its hover fill on a phone. Hand-rolled controls that a thumb presses (tab bar
+  links, More rows, filter chips, tabs) carry an `active:` fill. Trade-off: a touch-primary hybrid
+  laptop shows no hover styles.
+- Scrollable regions that sit inside the page (the phone sheet, the palette list, the queue
+  scrollers, the desktop nav, the roster draft list) set `overscroll-behavior: contain`.
+- `html` carries `scroll-padding` for the sticky header, the fixed tab bar and a sticky action bar,
+  so a focused control is never scrolled underneath them. The router's hash scroll takes its own
+  `top` offset because it measures the target itself.
+- The three `.type-*` heading roles use `text-wrap: balance`.
+
 ### Where the brand hue lives
 
 `blue` in `tailwind.config.cjs` **is the Signal green**, and so are frappe-ui's `--ink-blue-*`,
@@ -380,7 +414,7 @@ round; reclaiming the overage is open work, not a waiver.
 - Icons: SVG only (Lucide, matching frappe-ui's own icon set). No emoji as icons anywhere, including empty states.
 - Primary action: one filled `Button` (brand color) per screen. Secondary actions are `Button` with `variant="ghost"` or a plain text link.
 - **Page header actions** (`PageHeader.vue`'s `actions` slot, U14, EP-13/ED-15/MH-26). The page's one create or primary action is `<Button variant="solid" theme="blue">` — `blue` is the brand green, and without `theme` a solid Button paints frappe-ui's near-black gray. Navigation (back to a list, past weeks, open in Desk) is ghost: `variant="ghost"`, or, for a real link, an `<a>`/`router-link` styled the same way (`inline-flex min-h-11 items-center rounded px-3 text-sm font-medium text-ink-gray-8 hover:bg-surface-gray-3`). No hand-rolled pills, outlines or underlined links in a header. The slot sits on the title's baseline, so a page with a subtitle does not float its button between the two lines.
-- Motion: 150–300ms transitions only, on hover/focus/state-change. No decorative animation. Respect `prefers-reduced-motion`.
+- Motion: 150–300ms transitions only, on hover/focus/state-change. No decorative animation. Respect `prefers-reduced-motion`, case by case rather than with a blanket duration override: colour transitions stay, a spinner slows to a 6s turn instead of stopping, and movement (skeleton pulse, the sheet's scale-in, a rotating chevron, a smooth scroll) is switched off.
 - Loading, empty and failure: every resource-backed region is an `AsyncState.vue`. It distinguishes five states — pending (a **sized** skeleton), unavailable (a retry panel), forbidden (its own words, no Retry), empty (the task and its next step), ready. A failed request must never render as an empty list; `v-else-if="rows.length === 0"` is true when a request 500s, which is how an outage used to read as "You have no requests yet" (P2-AE8).
 - Skeletons reserve the room the answer needs, and a page keeps every element that depends on one response *inside* one region. That is not a detail: unsized skeletons on the Dashboard measured CLS 0.8431 on the U0 baseline, an order of magnitude over R23's 0.1.
 - Forms: visible labels always (frappe-ui `FormControl` labels, never placeholder-as-label). Errors render inline under the field in danger-700, plus a plain-language summary at the top of the form if more than one field errors.
@@ -645,10 +679,12 @@ Verified by measurement, not by eye — see `frontend/test-results/audit/` and t
 - [x] Hover/focus states, 150–300ms transitions
 - [x] Text contrast 4.5:1 minimum on every screen — 45 measured failures, now 0 (the 3 remaining
       probe hits are `disabled` controls, which WCAG 1.4.3 exempts)
-- [x] Visible focus ring on every interactive element — was Chrome's default `outline: auto 1px`
-      near-black; now a 2px brand-blue ring with offset
-- [x] `prefers-reduced-motion` respected, with skeletons pinned to a resting tint rather than
-      frozen mid-pulse by the blanket rule
+- [x] Visible focus ring on every interactive element, frappe-ui's Button and Dialog close included
+      — a 3px `#1A1714` ring on paper, yellow inside the field; asserted by computed style in
+      `frontend/tests/e2e/hardening.spec.ts`
+- [x] Form field edges ≥3:1 and placeholders ≥4.5:1 on their fill
+- [x] `prefers-reduced-motion` respected case by case: skeletons pinned to a resting tint, spinners
+      slowed rather than stopped, colour transitions kept
 - [x] Responsive at 360px, 768px, 1440px, no horizontal scroll at any width
 - [x] Touch targets ≥44px under `pointer: coarse` (frappe-ui's controls are 28px by default)
 - [x] Tabular figures on aligned numeric columns

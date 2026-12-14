@@ -21,7 +21,7 @@ const forwarded = useForwardProps(delegatedProps)
 <template>
   <ListboxContent
     v-bind="forwarded"
-    :class="cn('max-h-[300px] overflow-y-auto overflow-x-hidden', props.class)"
+    :class="cn('max-h-[300px] overflow-y-auto overflow-x-hidden overscroll-contain', props.class)"
   >
     <div role="presentation">
       <slot />

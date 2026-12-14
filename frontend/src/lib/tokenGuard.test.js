@@ -213,3 +213,36 @@ describe('signal yellow stays on the field', () => {
     expect(signalViolations(tree())).toEqual([])
   })
 })
+
+// A palette value has one home, its custom property. A second copy next to the
+// rule that uses it is how a retune misses a spot, so index.css refers to the
+// variable. The set of palette values is read off the file's own definitions.
+describe('palette values in index.css', () => {
+  const DEFINITION = /^\s*--[\w-]+:\s*(#[0-9a-f]{3,8})\s*;/gim
+
+  /** Hex literals that repeat a value some custom property already defines,
+   * outside the definitions themselves and comments. */
+  function repeatedPalette(css) {
+    const code = css.replace(/\/\*[\s\S]*?\*\//g, ' ')
+    const palette = new Set([...code.matchAll(DEFINITION)].map(([, hex]) => hex.toLowerCase()))
+    const rest = code.replace(DEFINITION, ' ')
+    return [...rest.matchAll(/#[0-9a-f]{3,8}\b/gi)]
+      .map(([hex]) => hex.toLowerCase())
+      .filter((hex) => palette.has(hex))
+  }
+
+  it('catches a literal that a variable already holds', () => {
+    const fixture = `:root {\n  --ink-gray-9: #1a1714;\n}\n:focus-visible { outline: 3px solid #1A1714; }`
+    expect(repeatedPalette(fixture)).toEqual(['#1a1714'])
+  })
+
+  it('ignores definitions, comments and values no variable holds', () => {
+    const fixture = `:root {\n  --ink-gray-9: #1a1714;\n}\n/* ink is #1a1714 */\n.a { color: #fff; }`
+    expect(repeatedPalette(fixture)).toEqual([])
+  })
+
+  it('finds none repeated in the stylesheet', () => {
+    const css = fs.readFileSync(path.resolve(SRC, 'index.css'), 'utf8')
+    expect(repeatedPalette(css), 'use var(--…) instead').toEqual([])
+  })
+})

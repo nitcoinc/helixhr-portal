@@ -1443,7 +1443,7 @@ function onQueueKey(event) {
                         Use keyboard shortcuts
                         <span
                           class="flex h-6 w-10 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200"
-                          :class="shortcutsOn ? 'justify-end bg-heading' : 'justify-start bg-surface-gray-3'"
+                          :class="shortcutsOn ? 'justify-end bg-heading' : 'justify-start bg-[color:var(--ink-gray-5)]'"
                           aria-hidden="true"
                         >
                           <span class="h-5 w-5 rounded-full bg-white" />
@@ -1488,7 +1488,7 @@ function onQueueKey(event) {
                         >
                           <span
                             class="flex h-5 w-5 items-center justify-center rounded border"
-                            :class="selectAllState(section.rows) === 'none' ? 'border-outline-gray-3' : 'border-heading bg-heading text-white'"
+                            :class="selectAllState(section.rows) === 'none' ? 'border-[color:var(--ink-gray-5)]' : 'border-heading bg-heading text-white'"
                             aria-hidden="true"
                           >
                             <Icon
@@ -1549,7 +1549,7 @@ function onQueueKey(event) {
                           >
                             <span
                               class="flex h-5 w-5 items-center justify-center rounded border"
-                              :class="selectAllState(group.rows) === 'none' ? 'border-outline-gray-3' : 'border-heading bg-heading text-white'"
+                              :class="selectAllState(group.rows) === 'none' ? 'border-[color:var(--ink-gray-5)]' : 'border-heading bg-heading text-white'"
                               aria-hidden="true"
                             >
                               <Icon
@@ -1612,7 +1612,7 @@ function onQueueKey(event) {
                                 <span
                                   class="flex h-5 w-5 items-center justify-center rounded border"
                                   :class="[
-                                    isSelected(row) ? 'border-heading bg-heading text-white' : 'border-outline-gray-3',
+                                    isSelected(row) ? 'border-heading bg-heading text-white' : 'border-[color:var(--ink-gray-5)]',
                                     selectable(row) ? '' : 'invisible',
                                   ]"
                                   aria-hidden="true"
@@ -2066,5 +2066,6 @@ function onQueueKey(event) {
   scrollbar-gutter: stable;
   padding-right: 0.25rem;
   border-bottom: 1px solid var(--outline-gray-2);
+  overscroll-behavior: contain;
 }
 </style>

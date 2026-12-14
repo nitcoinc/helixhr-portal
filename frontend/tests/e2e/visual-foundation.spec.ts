@@ -444,6 +444,75 @@ test.describe('employee', () => {
     expect(findings, findings.join('\n')).toEqual([])
   })
 
+  // WCAG 1.4.3 / 1.4.11, read off computed style. A probe element carries the
+  // class a rule targets, so the ratio is measured on the shipped stylesheet
+  // whatever this site's data happens to show.
+  test('the colours index.css owns clear their contrast floors', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/helixhr/profile/contact')
+    const mobile = page.getByTestId('profile-editable-cell_number').getByLabel('Mobile')
+    await expect(mobile).toBeVisible()
+
+    const ratios = await page.evaluate(() => {
+      const channels = (css: string) => (css.match(/[\d.]+/g) || []).map(Number)
+      const luminance = (css: string) => {
+        const [r, g, b] = channels(css).slice(0, 3).map((value) => {
+          const unit = value / 255
+          return unit <= 0.03928 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4
+        })
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+      }
+      const ratio = (a: string, b: string) => {
+        const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+        return (high + 0.05) / (low + 0.05)
+      }
+      /** The first ancestor background that is actually painted. */
+      const groundOf = (node: Element) => {
+        for (let up: Element | null = node.parentElement; up; up = up.parentElement) {
+          const colour = getComputedStyle(up).backgroundColor
+          if (channels(colour).length < 4 || channels(colour)[3] === 1) return colour
+        }
+        return 'rgb(255, 255, 255)'
+      }
+      const probe = (html: string) => {
+        const holder = document.createElement('div')
+        holder.innerHTML = html
+        document.body.append(holder)
+        return holder.firstElementChild as HTMLElement
+      }
+
+      const input = document.querySelector('[data-testid="profile-editable-cell_number"] input') as HTMLElement
+      const tile = probe('<div class="date-tile"><span class="date-tile-month">Mar</span></div>')
+        .firstElementChild as HTMLElement
+      const placeholder = probe(
+        '<input class="bg-surface-gray-2 placeholder-ink-gray-4" placeholder="Reason">',
+      )
+      const hover = probe('<input class="bg-surface-gray-3 placeholder-ink-gray-4" placeholder="Reason">')
+      return {
+        border: ratio(getComputedStyle(input).borderTopColor, groundOf(input)),
+        tileMonth: ratio(getComputedStyle(tile).color, getComputedStyle(tile.parentElement!).backgroundColor),
+        placeholder: ratio(getComputedStyle(placeholder, '::placeholder').color, getComputedStyle(placeholder).backgroundColor),
+        placeholderHover: ratio(getComputedStyle(hover, '::placeholder').color, getComputedStyle(hover).backgroundColor),
+      }
+    })
+    expect(ratios.border, 'input border against its card').toBeGreaterThanOrEqual(3)
+    expect(ratios.tileMonth, 'date tile month').toBeGreaterThanOrEqual(4.5)
+    expect(ratios.placeholder, 'placeholder on a subtle input').toBeGreaterThanOrEqual(4.5)
+    expect(ratios.placeholderHover, 'placeholder on a hovered subtle input').toBeGreaterThanOrEqual(4.5)
+  })
+
+  test('an iPhone-sized message box grows with its text where the browser can size it', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'field-sizing is not in WebKit or Firefox yet; those keep their rows')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/helixhr/leave')
+    await page.getByRole('button', { name: 'Ask for leave' }).click()
+    const reason = page.getByRole('dialog').getByLabel('Reason')
+    await expect(reason).toBeVisible()
+    const before = (await reason.boundingBox())!.height
+    await reason.fill(Array.from({ length: 12 }, (_, line) => `Line ${line + 1} of a long reason`).join('\n'))
+    expect((await reason.boundingBox())!.height).toBeGreaterThan(before)
+  })
+
   test('status is carried by words, not only by colour', async ({ page }) => {
     await page.goto('/helixhr/leave')
     await page.waitForLoadState('networkidle')

@@ -391,7 +391,7 @@ onUnmounted(() => {
         </div>
 
         <nav
-          class="mt-3 flex-1 overflow-y-auto px-3"
+          class="mt-3 flex-1 overflow-y-auto overscroll-contain px-3"
           aria-label="Main"
         >
           <div
@@ -502,7 +502,7 @@ onUnmounted(() => {
           href="https://nitcoinc.ai"
           target="_blank"
           rel="noopener noreferrer"
-          class="block px-5 pb-3 pt-1 text-xs text-blue-200/70 hover:text-blue-100"
+          class="block px-5 pb-3 pt-1 text-xs text-blue-200 hover:text-blue-100"
         >
           Powered by Nitco Inc
         </a>
@@ -593,7 +593,7 @@ onUnmounted(() => {
         :key="item.to"
         :to="navTarget(item)"
         :aria-current="isActive(item) ? 'page' : undefined"
-        class="flex min-h-[56px] flex-1 cursor-pointer flex-col items-center justify-center gap-1 text-[11px] font-medium"
+        class="flex min-h-[56px] flex-1 cursor-pointer flex-col items-center justify-center gap-1 text-[11px] font-medium active:bg-white/10"
         :class="isActive(item) ? 'text-signal' : 'text-blue-200'"
       >
         <span class="relative">
@@ -611,7 +611,7 @@ onUnmounted(() => {
       </router-link>
       <button
         ref="moreTab"
-        class="flex min-h-[56px] flex-1 cursor-pointer flex-col items-center justify-center gap-1 text-[11px] font-medium"
+        class="flex min-h-[56px] flex-1 cursor-pointer flex-col items-center justify-center gap-1 text-[11px] font-medium active:bg-white/10"
         :class="moreIsActive ? 'text-signal' : 'text-blue-200'"
         :aria-current="moreIsActive ? 'page' : undefined"
         :aria-expanded="showMore"
@@ -642,7 +642,7 @@ onUnmounted(() => {
           <!-- U5: search from More closes More first, then opens the palette. -->
           <button
             type="button"
-            class="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-ink-gray-7 hover:bg-surface-gray-2"
+            class="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-ink-gray-7 hover:bg-surface-gray-2 active:bg-surface-gray-3"
             data-testid="more-search"
             @click="searchFromMore"
           >
@@ -673,7 +673,7 @@ onUnmounted(() => {
               :class="
                 isActive(item)
                   ? 'bg-surface-gray-2 text-ink-gray-9'
-                  : 'text-ink-gray-7 hover:bg-surface-gray-2'
+                  : 'text-ink-gray-7 hover:bg-surface-gray-2 active:bg-surface-gray-3'
               "
               @click="closeMore"
             >
@@ -697,14 +697,14 @@ onUnmounted(() => {
           <router-link
             v-if="askHr"
             :to="askHr"
-            class="mt-2 flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-ink-gray-7 hover:bg-surface-gray-2"
+            class="mt-2 flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-ink-gray-7 hover:bg-surface-gray-2 active:bg-surface-gray-3"
             @click="closeMore"
           >
             <Icon name="askHr" />
             <span class="flex-1">Ask HR</span>
           </router-link>
           <button
-            class="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-ink-gray-6 hover:bg-surface-gray-2"
+            class="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-ink-gray-6 hover:bg-surface-gray-2 active:bg-surface-gray-3"
             @click="signOut"
           >
             <Icon name="signOut" />

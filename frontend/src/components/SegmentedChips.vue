@@ -31,7 +31,7 @@ const emit = defineEmits(['update:modelValue'])
       :class="
         modelValue === option.value
           ? 'border-outline-gray-3 bg-surface-gray-3 text-ink-gray-9'
-          : 'border-outline-gray-2 text-ink-gray-7 hover:bg-surface-gray-2'
+          : 'border-outline-gray-2 text-ink-gray-7 hover:bg-surface-gray-2 active:bg-surface-gray-3'
       "
       :aria-pressed="modelValue === option.value ? 'true' : 'false'"
       :disabled="disabled"

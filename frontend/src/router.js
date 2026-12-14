@@ -355,7 +355,9 @@ const router = createRouter({
   // real popstate, so forward navigation still starts at the top.
   scrollBehavior(to, from, savedPosition) {
     if (savedPosition) return savedPosition
-    if (to.hash) return { el: to.hash }
+    // `top` clears the sticky header; the router measures the target itself,
+    // so the stylesheet's scroll-padding does not reach it.
+    if (to.hash) return { el: to.hash, top: 72 }
     return { top: 0 }
   },
 })

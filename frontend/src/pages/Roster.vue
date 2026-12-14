@@ -796,7 +796,7 @@ const scopeLine = computed(() => {
                   >Off</span>
                   <span
                     v-else-if="row.default_shift"
-                    class="truncate text-xs text-ink-gray-5"
+                    class="truncate text-xs text-ink-gray-6"
                     :title="`Default shift: ${row.default_shift.shift_type}`"
                   >{{ row.default_shift.shift_type }} (default)</span>
                   <span
