@@ -22,7 +22,6 @@ import {
   batchItem,
   batchLabel,
   decidedForTab,
-  groupByPerson,
   hrLine,
   isBatchable,
   isWithManager,
@@ -67,10 +66,10 @@ const router = useRouter()
 // U6 / R13. The chip lives in the URL query, so a link reproduces the view;
 // the server filters and counts, the browser only says which chip is on.
 const kindFilter = computed(() => route.query.kind || '')
-// Approvals search: what the field holds, and the term the queue was last
-// asked for -- trimmed, and empty under the server's 2-character minimum
-// (`_request_search_pattern`), so a shorter one asks the same as none.
-const query = ref('')
+// Approvals search: the term the queue was last asked for -- trimmed, and
+// empty under the server's 2-character minimum (`_request_search_pattern`),
+// so a shorter one asks the same as none. The field holds its own text, so
+// typing does not re-render this page; only a changed term does.
 const search = ref('')
 const searchHintId = useId()
 const queue = createResource({
@@ -88,7 +87,6 @@ const debounced = useDebouncedSearch((value) => {
   search.value = next
   return reloadQueue()
 })
-watch(query, debounced.search)
 // What is on screen, from the answer itself: a slow reply never relabels it.
 const searching = computed(() => Boolean(queue.data?.searched))
 
@@ -1109,13 +1107,13 @@ function onQueueKey(event) {
          AsyncState so a reload never takes the field (or its focus) away. -->
       <template v-if="view === 'queue' || (view === 'timesheets' && !oversightOnly)">
         <SearchField
-          v-model="query"
           class="mb-4 sm:max-w-sm"
           label="Search approvals"
           placeholder="Person, leave type or record"
           maxlength="60"
           data-testid="approvals-search"
           :aria-describedby="searchHintId"
+          @update:model-value="debounced.search"
         />
         <!-- Always rendered: a live region inserted with its text already in
            it is often not announced. Only the text comes and goes. -->
@@ -1547,7 +1545,7 @@ function onQueueKey(event) {
 
                         <!-- R14: one header per person, their oldest item leading. -->
                         <div
-                          v-for="group in groupByPerson(section.rows)"
+                          v-for="group in section.groups"
                           :key="group.employee"
                           class="mb-4"
                           :data-testid="`person-group-${section.key}`"

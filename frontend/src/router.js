@@ -380,6 +380,15 @@ router.beforeEach(async (to) => {
   // would only turn a typo into a login round trip.
   if (to.name === 'NotFound') return true
 
+  // vue-router loads a lazy page only after every guard has resolved, so on a
+  // hard load the page chunk would wait for the bootstrap answer. Start it
+  // now; the module map hands the router's own import() the same download. A
+  // failed prefetch is the router's to report when it loads the page itself.
+  for (const record of to.matched) {
+    const load = record.components?.default
+    if (typeof load === 'function') Promise.resolve(load()).catch(() => {})
+  }
+
   await ensureBootstrap()
 
   // Plan 2026-10-02-001 U10: a caller without `can_edit_email_templates`

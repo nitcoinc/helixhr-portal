@@ -28,7 +28,8 @@ const props = defineProps({
   /**
    * U7 grid mode (the monthly project timesheet): `extra.grid` from
    * `run_report` -- `{field, days, rows, day_totals, grand_total, holidays}`.
-   * Shown above the detail, which then renders unpaginated.
+   * Shown above the detail, which pages like any other report (the grid
+   * itself, people by days, is never paged).
    */
   grid: { type: Object, default: null },
 })
@@ -50,9 +51,8 @@ const visible = computed(() => available.value.filter((column) => !props.hidden.
 const body = computed(() => props.rows.filter((row) => row._kind !== 'total'))
 const total = computed(() => props.rows.find((row) => row._kind === 'total') || null)
 const shown = computed(() => body.value.filter((row) => row._kind === 'row').length)
-const pageSize = computed(() => (props.grid ? Math.max(body.value.length, 1) : PAGE_SIZE))
-const pages = computed(() => Math.max(1, Math.ceil(body.value.length / pageSize.value)))
-const pageRows = computed(() => body.value.slice(page.value * pageSize.value, (page.value + 1) * pageSize.value))
+const pages = computed(() => Math.max(1, Math.ceil(body.value.length / PAGE_SIZE)))
+const pageRows = computed(() => body.value.slice(page.value * PAGE_SIZE, (page.value + 1) * PAGE_SIZE))
 
 function dayClass(day) {
   if (day.holiday) return 'bg-surface-gray-3 font-semibold'

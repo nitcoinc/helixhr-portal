@@ -25,6 +25,15 @@
     -->
     <link rel="manifest" href="/assets/helixhr/helixhr/manifest.webmanifest" />
     <meta name="text-scale" content="scale" />
+    <!--
+      The latin subset only: it carries every character the portal's own text
+      uses, and the browser would otherwise find the font after the script
+      has run and the bootstrap has answered, then reflow the text. Vite
+      rewrites this href to the hashed file the stylesheet names. The
+      latin-ext face stays on demand (its unicode-range), and `crossorigin` is
+      required for a font even from the same origin.
+    -->
+    <link rel="preload" href="/src/assets/fonts/archivo-latin-v25.woff2" as="font" type="font/woff2" crossorigin />
     <meta name="theme-color" content="#143D33" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="HelixHR" />

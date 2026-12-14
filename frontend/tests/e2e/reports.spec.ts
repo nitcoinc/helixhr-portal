@@ -257,7 +257,7 @@ test.describe('hr', () => {
     await expect(gridTable.locator('tfoot tr[data-kind="grid-total"] td').last()).toHaveText('6.5')
     // Task column stays put while the days scroll sideways.
     await expect(gridTable.locator('tbody th').first()).toHaveClass(/sticky/)
-    // Detail below: grouped by day, unpaginated, totals equal the grid.
+    // Detail below: grouped by day, one page of rows, totals equal the grid.
     await expect(page.locator('tfoot tr[data-kind="total"]')).toContainText('6.5')
     await expect(page.getByRole('navigation', { name: 'Table pages' })).toHaveCount(0)
     await expect(page.getByText(/\$|amount|rate/i)).toHaveCount(0)
@@ -268,6 +268,69 @@ test.describe('hr', () => {
       page.getByRole('button', { name: /PDF/ }).click(),
     ])
     expect(download.suggestedFilename()).toMatch(/^helixhr_project_timesheet_2016-03_\d{8}T\d{4}\.pdf$/)
+  })
+
+  test('a grid month with more than 50 detail rows pages the detail, not the grid', async ({ page }) => {
+    // The shape `run_report` returns for the monthly timesheet, with 120 detail
+    // rows, so the page-size boundary is real whatever the fixture holds.
+    const days = Array.from({ length: 31 }, (_, index) => ({
+      day: index + 1,
+      weekday: 'D',
+      weekend: false,
+      holiday: null,
+    }))
+    const detail = Array.from({ length: 120 }, (_, index) => ({
+      _kind: 'row',
+      date: '2016-03-01',
+      task: `_Test Task ${index}`,
+      hours: 1,
+    }))
+    await page.route('**/api/method/helixhr.api.run_report*', (route) =>
+      route.fulfill({
+        json: {
+          message: {
+            columns: [
+              { fieldname: 'date', label: 'Date', fieldtype: 'Date' },
+              { fieldname: 'task', label: 'Task', fieldtype: 'Data' },
+              { fieldname: 'hours', label: 'Hours', fieldtype: 'Float' },
+            ],
+            rows: [...detail, { _kind: 'total', hours: 120 }],
+            total_rows: 120,
+            truncated: false,
+            can_export: false,
+            filters: {},
+            groups_applied: [],
+            totals: { hours: 120 },
+            extra: {
+              project_name: '_Test Flagship Timesheet',
+              pending_hours: 0,
+              summary: [],
+              grid: {
+                field: 'hours',
+                days,
+                rows: [{ task: '_Test Task 0', cells: days.map(() => null), total: 0 }],
+                day_totals: days.map(() => null),
+                grand_total: 120,
+                holidays: [],
+              },
+            },
+          },
+        },
+      }),
+    )
+    await page.goto('/helixhr/reports/project_timesheet')
+    await page.getByRole('combobox', { name: 'Project' }).fill('Flagship')
+    await page.getByRole('option', { name: /_Test Flagship Timesheet/ }).click()
+    await page.getByLabel('Month').fill('2016-03')
+    await page.getByRole('button', { name: 'Run report' }).click()
+
+    await expect(page.getByTestId('timesheet-grid')).toBeVisible()
+    await expect(page.getByRole('navigation', { name: 'Table pages' })).toBeVisible()
+    await expect(page.getByText('Page 1 of 3')).toBeVisible()
+    await expect(page.getByRole('table').last().locator('tbody tr')).toHaveCount(50)
+    await page.getByRole('button', { name: 'Next' }).click()
+    await expect(page.getByText('Page 2 of 3')).toBeVisible()
+    await expect(page.getByRole('table').last().locator('tbody tr')).toHaveCount(50)
   })
 
   test('the Desk link stays a secondary affordance on a wrapped report', async ({ page, context }) => {

@@ -50,7 +50,6 @@ const weekStart = ref(mondayOf(today()))
 const weekEnd = computed(() => addCalendarDays(weekStart.value, 6))
 
 // HR only: the server pages the rows at 50 with an exact total.
-const search = ref('')
 const query = ref('')
 const start = ref(0)
 
@@ -80,7 +79,7 @@ watch([weekStart, mode, query, start], () => reloadRoster())
 
 function setMode(value) {
   if (mode.value === value) return
-  search.value = ''
+  debounced.cancel()
   query.value = ''
   start.value = 0
   mode.value = value
@@ -91,7 +90,6 @@ const debounced = useDebouncedSearch((value) => {
   start.value = 0
   query.value = value.trim()
 })
-watch(search, debounced.search)
 
 const days = computed(() => roster.data?.days || [])
 const serverRows = computed(() => roster.data?.rows || [])
@@ -603,9 +601,9 @@ const scopeLine = computed(() => {
       class="mb-4 max-w-sm"
     >
       <SearchField
-        v-model="search"
         label="Search"
         placeholder="Name or employee ID"
+        @update:model-value="debounced.search"
       />
     </div>
 

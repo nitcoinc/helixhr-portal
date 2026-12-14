@@ -30,8 +30,11 @@ const MAX_PAGE = 200
 // palette -- seeds the search, so the first read is already filtered.
 const route = useRoute()
 const seeded = () => (typeof route.query.q === 'string' ? route.query.q.trim().slice(0, 60) : '')
-const query = ref(seeded())
-const search = ref(query.value)
+// The field holds its own text and starts from the seed; `search` is the
+// term last asked for. Text set from this page goes through `searchField`.
+const initialQuery = seeded()
+const search = ref(initialQuery)
+const searchField = ref(null)
 const department = ref(null)
 const pageLimit = ref(PAGE)
 
@@ -60,12 +63,11 @@ const debounced = useDebouncedSearch((value) => {
   pageLimit.value = PAGE
   return reloadDirectory()
 })
-watch(query, debounced.search)
 // Picked again while already on the directory: same page, new query.
 watch(
   () => route.query.q,
   () => {
-    if (seeded()) query.value = seeded()
+    if (seeded()) searchField.value?.setText(seeded())
   },
 )
 
@@ -141,7 +143,7 @@ function openManager(person) {
   const manager = managerRow(person)
   if (!manager) return
   if (isDesktop.value) {
-    query.value = manager.employee_name
+    searchField.value?.setText(manager.employee_name)
     closePerson()
   } else {
     openName.value = manager.name
@@ -167,10 +169,12 @@ const emptyBody = computed(() =>
     <div class="mb-4 lg:flex lg:flex-row-reverse lg:items-center lg:justify-between lg:gap-6">
       <div class="lg:w-80 lg:shrink-0">
         <SearchField
-          v-model="query"
+          ref="searchField"
+          :model-value="initialQuery"
           label="Search"
           placeholder="Name, employee ID, role, department or email"
           maxlength="60"
+          @update:model-value="debounced.search"
         />
       </div>
       <p class="mt-3 text-sm text-ink-gray-6 lg:mt-0">

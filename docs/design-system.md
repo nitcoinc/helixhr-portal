@@ -340,7 +340,11 @@ component, and a page that needs one of these uses it rather than restyling a co
 - **`SearchField.vue`** — a labelled `type="search"` input, 44px at every pointer. The label is
   always visible ("visible labels always" outranks every comp that drew a magnifier and a
   placeholder); the placeholder is a hint. Autocorrect, autocapitalise and spellcheck are off and
-  the keyboard's key says "search"; a caller's attributes still win.
+  the keyboard's key says "search"; a caller's attributes still win. It keeps what is typed in
+  its own state: a page that only listens (`@update:model-value="debounced.search"`) never reads
+  the text in its template, so a keystroke does not re-render a 200-row page (Approvals, People,
+  Directory, Roster do this). `v-model` still works for the small ones; `setText()` (via a
+  template ref) sets the text from the page.
 - **`useDebouncedSearch`** (`lib/useDebouncedSearch.js`) — 250ms after the last key, and only the
   newest query may write the results: a slow answer to "pat" landing after "patel" is dropped.
   `loading` is true from the keystroke, so a list says it is searching instead of showing the

@@ -45,7 +45,7 @@ const router = useRouter()
 // the count line says only the first 200 are loaded and a search narrows it.
 const LIMIT = 200
 
-const query = ref('')
+// The field holds its own text; `search` is the term last asked for.
 const search = ref('')
 // Plan 2026-10-22-001 R16: Active only unless HR asks for people who have
 // left too, so a relieved person can still be opened.
@@ -74,7 +74,6 @@ const debounced = useDebouncedSearch((value) => {
   search.value = next
   return reloadResults()
 })
-watch(query, debounced.search)
 
 const rows = computed(() => results.data?.people || [])
 // MH-11: a refused caller gets AsyncState's refusal, not a search box that
@@ -1363,10 +1362,10 @@ function applyLeaving() {
       >
         <div class="w-full lg:w-80">
           <SearchField
-            v-model="query"
             label="Search"
             placeholder="Name, employee number or work email"
             maxlength="60"
+            @update:model-value="debounced.search"
           />
         </div>
         <label class="flex min-h-11 items-center gap-2 text-sm text-ink-gray-8">

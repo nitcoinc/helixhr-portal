@@ -80,6 +80,11 @@ test.describe('employee', () => {
 
   // ── Scenario 2 ────────────────────────────────────────────────────────
   test('every primary route arrives as its own lazy chunk (P2-R21)', async ({ page }) => {
+    // Data Saver is on, so the shell's idle warming of the tab chunks stays
+    // off and "initial payload" means what it says.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true })
+    })
     const requested = scriptUrls(page)
 
     await page.goto('/helixhr/')
@@ -107,6 +112,34 @@ test.describe('employee', () => {
         `${route.path} did not fetch a ${route.chunk} chunk: ${fetched.join(', ')}`,
       ).toBe(true)
     }
+  })
+
+  test('the tab bar chunks are fetched once the shell is idle, unless Data Saver is on', async ({ page, browser }) => {
+    const tabChunks = ['Leave', 'Timesheet', 'Requests']
+    const fetched = (urls: string[], chunk: string) =>
+      urls.some((url) => url.startsWith(`${ASSET_PREFIX}${chunk}-`))
+
+    const warmed = scriptUrls(page)
+    await page.goto('/helixhr/')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    for (const chunk of tabChunks) {
+      await expect
+        .poll(() => fetched(warmed, chunk), { message: `${chunk} was not warmed on idle`, timeout: 15_000 })
+        .toBe(true)
+    }
+
+    const context = await browser.newContext({ storageState: 'tests/.auth/employee.json' })
+    await context.addInitScript(() => {
+      Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true })
+    })
+    const saver = await context.newPage()
+    const saved = scriptUrls(saver)
+    await saver.goto('/helixhr/')
+    await expect(saver.getByRole('heading', { level: 1 })).toBeVisible()
+    await saver.waitForLoadState('networkidle')
+    await saver.waitForTimeout(7000) // past the shell's 5 s warm delay
+    for (const chunk of tabChunks) expect(fetched(saved, chunk), `${chunk} was warmed on Data Saver`).toBe(false)
+    await context.close()
   })
 
   // ── Scenario 3 ────────────────────────────────────────────────────────
@@ -264,6 +297,35 @@ test.describe('employee', () => {
       for (const tag of tags) expect(tag, `${tag} lacks the nonce`).toContain(`nonce="${nonce}"`)
     }
     expect(nonces[0]).not.toBe(nonces[1])
+  })
+
+  test('the shell preloads the hashed latin font the stylesheet names, and the browser reuses it', async ({
+    page,
+    request,
+  }) => {
+    const fontFetches: string[] = []
+    page.on('request', (r) => {
+      if (r.resourceType() === 'font') fontFetches.push(new URL(r.url()).pathname)
+    })
+    const html = await (await request.get('/helixhr/leave')).text()
+    const preloads = html.match(/<link\b[^>]*rel="preload"[^>]*>/g) || []
+    expect(preloads, 'exactly the latin face is preloaded').toHaveLength(1)
+    const tag = preloads[0]
+    expect(tag).toContain('as="font"')
+    expect(tag).toContain('type="font/woff2"')
+    expect(tag).toContain('crossorigin')
+    const href = /href="([^"]+)"/.exec(tag)![1]
+    expect(href).toMatch(/^\/assets\/helixhr\/helixhr\/assets\/archivo-latin-v25-[A-Za-z0-9_-]{8}\.woff2$/)
+
+    const css = /rel="stylesheet"[^>]*href="([^"]+)"/.exec(html)?.[1] ?? ''
+    const stylesheet = await (await request.get(css)).text()
+    expect(stylesheet, 'the stylesheet names a different font file').toContain(href.split('/').pop()!)
+
+    await page.goto('/helixhr/leave')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    // One request for the file: the preload was used, not fetched twice.
+    expect(fontFetches.filter((url) => url === href)).toHaveLength(1)
   })
 
   test('a Desk page keeps only the frame-ancestors policy', async ({ request }) => {

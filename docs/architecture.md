@@ -1730,6 +1730,19 @@ routing release.
   built-asset policy, no service worker, the security headers, and the two
   accessibility items.
 
+**Load order.** `router.beforeEach` starts the matched page's lazy chunk before it
+awaits the bootstrap (vue-router would otherwise load it only after every guard has
+resolved), so on a cold load the chunk and the bootstrap download together; a failed
+prefetch is swallowed there and reported by the router's own load. `index.html` preloads
+the latin Archivo face (Vite rewrites the href to the hashed file the stylesheet names; the
+latin-ext face loads on demand). Once the shell is idle, `AppShell` fetches the tab bar's page
+chunks too, unless Data Saver is on. `useIsDesktop` reads `matchMedia` when the page is set
+up, so a desktop first render is already the desktop layout. `main.js` does not install
+frappe-ui's `resourcesPlugin`: the portal uses only `createResource`, and
+`lib/frappeUiComponents.test.js` fails if an options-API `resources:` block returns.
+`performance.spec.ts` (the `baseline` project) also holds the cold-Leave waterfall: the
+page chunk must be requested before the bootstrap response ends.
+
 ## Extending
 
 Adding a screen: a page in `src/pages/`, a route in `router.js`, a `NAV`

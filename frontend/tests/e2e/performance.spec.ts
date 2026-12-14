@@ -414,7 +414,7 @@ async function measureInteractions(browser, baseURL: string, resultId: string) {
     },
     {
       label: 'sheet:More',
-      open: () => page.getByRole('button', { name: 'More' }).click(),
+      open: () => page.getByRole('button', { name: 'More', exact: true }).click(),
       settledSheet: 'More',
     },
     {
@@ -608,6 +608,52 @@ test.describe('P2-U0 quality baseline', () => {
     }
 
     expect(problems, `run invalidated:\n- ${problems.join('\n- ')}`).toEqual([])
+  })
+})
+
+// The cold-load waterfall for a page that is not the Dashboard: the router
+// starts the page's chunk while the bootstrap is still in flight, so the two
+// overlap instead of running one after the other. Run it alone with
+// `--grep waterfall`; it needs the production build, like the rest of this file.
+test.describe('cold load waterfall', () => {
+  test('the Leave page chunk is requested before the bootstrap response ends', async ({ browser, baseURL }) => {
+    const context = await browser.newContext({
+      baseURL: baseURL || 'http://localhost:8000',
+      storageState: STORAGE_STATE,
+      viewport: PROFILE.viewport,
+      isMobile: PROFILE.isMobile,
+      hasTouch: PROFILE.hasTouch,
+    })
+    const page = await context.newPage()
+    const cdp = await context.newCDPSession(page)
+    await cdp.send('Network.enable')
+    await cdp.send('Network.emulateNetworkConditions', {
+      offline: false,
+      latency: PROFILE.network.latencyMs,
+      downloadThroughput: PROFILE.network.downloadThroughput,
+      uploadThroughput: PROFILE.network.uploadThroughput,
+    })
+
+    // CDP timestamps share one monotonic clock, so the two can be compared.
+    let chunkRequestedAt: number | null = null
+    let bootstrapEndedAt: number | null = null
+    const bootstrapRequests = new Set<string>()
+    cdp.on('Network.requestWillBeSent', (event) => {
+      const { pathname } = new URL(event.request.url)
+      if (/\/assets\/Leave-[^/]+\.js$/.test(pathname)) chunkRequestedAt ??= event.timestamp
+      if (pathname.endsWith('/api/method/helixhr.api.get_portal_bootstrap')) bootstrapRequests.add(event.requestId)
+    })
+    cdp.on('Network.loadingFinished', (event) => {
+      if (bootstrapRequests.has(event.requestId)) bootstrapEndedAt = event.timestamp
+    })
+
+    await page.goto('/helixhr/leave', { waitUntil: 'load' })
+    await expect(page.getByRole('heading', { level: 1, name: 'Leave' })).toBeVisible({ timeout: 60_000 })
+    await context.close()
+
+    expect(chunkRequestedAt, 'the Leave chunk was never requested').not.toBeNull()
+    expect(bootstrapEndedAt, 'the bootstrap response never finished').not.toBeNull()
+    expect(chunkRequestedAt!).toBeLessThan(bootstrapEndedAt!)
   })
 })
 

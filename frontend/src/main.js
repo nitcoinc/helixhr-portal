@@ -4,7 +4,7 @@ import { createApp } from 'vue'
 import router from './router'
 import App from './App.vue'
 
-import { setConfig, resourcesPlugin } from 'frappe-ui'
+import { setConfig } from 'frappe-ui'
 import { apiRequest } from './lib/api'
 
 let app = createApp(App)
@@ -23,6 +23,5 @@ app.config.errorHandler = (error, _instance, info) => {
 }
 
 app.use(router)
-app.use(resourcesPlugin)
 
 app.mount('#app')

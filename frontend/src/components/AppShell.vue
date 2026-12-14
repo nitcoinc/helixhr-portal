@@ -55,6 +55,31 @@ let idleTimer = null
 function wantToaster() {
   toasterWanted.value = true
 }
+// The tab bar's pages, fetched once the shell has painted, so a tap on a tab
+// is not a network round trip. Skipped on Data Saver. A failed prefetch is
+// the router's to report when the person actually goes there.
+function warmTabChunks() {
+  if (navigator.connection?.saveData) return
+  for (const item of primaryItems.value) {
+    for (const record of router.resolve(item.to).matched) {
+      const load = record.components?.default
+      if (typeof load === 'function') Promise.resolve(load()).catch(() => {})
+    }
+  }
+}
+// The shell mounts while the page's own data is still on the wire, and on a
+// slow link the prefetch would share that bandwidth and delay the first
+// paint of real content. So it waits well past the first load (measured on
+// the throttled baseline profile: an idle-callback prefetch added 1.2s to LCP).
+const WARM_DELAY_MS = 5000
+let warmTimer = null
+let warmHandle = null
+function warmWhenIdle() {
+  warmTimer = setTimeout(() => {
+    if ('requestIdleCallback' in window) warmHandle = requestIdleCallback(warmTabChunks)
+    else warmTabChunks()
+  }, WARM_DELAY_MS)
+}
 // Keyed on the newest message, not on "any waiting": after a failed load the
 // queue is still non-empty, and the next message must try again.
 watch(
@@ -292,6 +317,7 @@ onMounted(() => {
     if ('requestIdleCallback' in window) idleHandle = requestIdleCallback(wantToaster, { timeout: 3000 })
     else idleTimer = setTimeout(wantToaster, 1500)
   }
+  warmWhenIdle()
 })
 onUnmounted(() => {
   window.removeEventListener('keydown', onPaletteShortcut)
@@ -300,6 +326,8 @@ onUnmounted(() => {
   unwatchDialogs()
   if (idleHandle !== null) cancelIdleCallback(idleHandle)
   clearTimeout(idleTimer)
+  clearTimeout(warmTimer)
+  if (warmHandle !== null) cancelIdleCallback(warmHandle)
 })
 </script>
 
