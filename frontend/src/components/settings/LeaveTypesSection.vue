@@ -13,6 +13,25 @@ const props = defineProps({
 })
 const emit = defineEmits(['saved'])
 
+const RULES = [
+  {
+    field: 'is_carry_forward',
+    label: 'Carry forward',
+    hint: 'Unused days roll into the next leave period instead of expiring.',
+  },
+  {
+    field: 'allow_negative',
+    label: 'Allow balance to go below zero',
+    hint: 'A request larger than the balance is sent with a warning instead of refused.',
+  },
+  { field: 'is_lwp', label: 'Leave without pay', hint: 'Time off under this type is unpaid.' },
+  {
+    field: 'helixhr_hr_approves',
+    label: 'HR approves',
+    hint: "HR decides requests of this type, not the employee's line manager.",
+  },
+]
+
 const editing = ref(null)
 const form = reactive({
   leave_type_name: '',
@@ -208,42 +227,45 @@ async function submit() {
             v-model="form.max_continuous_days_allowed"
             type="number"
             label="Longest single request, in days"
-            description="0 = no limit."
-          />
+            aria-describedby="leave-type-max-continuous-hint"
+          >
+            <template #description>
+              <p
+                id="leave-type-max-continuous-hint"
+                class="text-p-xs text-ink-gray-6"
+              >
+                0 = no limit.
+              </p>
+            </template>
+          </FormControl>
 
-          <!-- P8-U5: grouped under one subheading, each label shortened to
-               its own noun phrase -- the full sentence moves to help text
-               under the control rather than doing double duty as the
-               label, which is what made three checkboxes in a row read as
-               a wall of text. -->
-          <div class="space-y-3 border-t border-outline-gray-1 pt-4">
+          <!-- Each sentence is a native label plus a linked hint: frappe-ui's
+               checkbox FormControl drops `description`, and a hint with no id
+               is not read with the control. -->
+          <div class="space-y-1 border-t border-outline-gray-1 pt-4">
             <h3 class="text-sm font-medium text-ink-gray-8">
               Rules
             </h3>
-            <FormControl
-              v-model="form.is_carry_forward"
-              type="checkbox"
-              label="Carry forward"
-              description="Unused days roll into the next leave period instead of expiring."
-            />
-            <FormControl
-              v-model="form.allow_negative"
-              type="checkbox"
-              label="Allow balance to go below zero"
-              description="A request larger than the balance is sent with a warning instead of refused."
-            />
-            <FormControl
-              v-model="form.is_lwp"
-              type="checkbox"
-              label="Leave without pay"
-              description="Time off under this type is unpaid."
-            />
-            <FormControl
-              v-model="form.helixhr_hr_approves"
-              type="checkbox"
-              label="HR approves"
-              description="HR decides requests of this type, not the employee's line manager."
-            />
+            <div
+              v-for="rule in RULES"
+              :key="rule.field"
+            >
+              <label class="flex min-h-11 items-center gap-2 text-sm text-ink-gray-8">
+                <input
+                  v-model="form[rule.field]"
+                  type="checkbox"
+                  class="size-4"
+                  :aria-describedby="`leave-type-${rule.field}-hint`"
+                >
+                {{ rule.label }}
+              </label>
+              <p
+                :id="`leave-type-${rule.field}-hint`"
+                class="pl-6 text-xs text-ink-gray-6"
+              >
+                {{ rule.hint }}
+              </p>
+            </div>
           </div>
 
           <p

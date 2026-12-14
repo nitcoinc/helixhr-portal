@@ -94,6 +94,24 @@ test('creating a usable leave type touches no more than the seven named fields',
   await expect(form.locator('input, textarea, select')).toHaveCount(7)
 })
 
+test('Leave types: each rule shows its help and the checkbox is described by it', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'hr', 'settings is an HR-only screen')
+
+  await page.goto('/helixhr/settings')
+  await page.getByTestId('settings-tab-leave-types').click()
+  await page.getByRole('button', { name: 'New leave type' }).click()
+
+  const form = page.getByTestId('settings-leave-type-form')
+  const help = form.getByText('Unused days roll')
+  await expect(help).toBeVisible()
+  const carry = form.getByRole('checkbox', { name: 'Carry forward' })
+  await expect(carry).toHaveAttribute('aria-describedby', (await help.getAttribute('id'))!)
+  await expect(carry).toHaveAccessibleDescription(/Unused days roll into the next leave period/)
+  await expect(form.getByText('Time off under this type is unpaid.')).toBeVisible()
+  // The number field's hint is linked too.
+  await expect(form.getByLabel('Longest single request, in days')).toHaveAccessibleDescription('0 = no limit.')
+})
+
 test('Holiday list: a missing name is marked on its field, and Enter in Name saves', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'hr', 'settings is an HR-only screen')
 

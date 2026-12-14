@@ -311,9 +311,20 @@ component, and a page that needs one of these uses it rather than restyling a co
   render as a muted `.tabular` figure and are part of the accessible name ("Unread (4)"). An "only
   X" filter is an `All` / `X only` pair, never a lone toggle. View switchers (Roster's modes) use
   the same chips — there is no second switcher style (MH-15, HR-17).
+- **Radio chips** — an exclusive choice among a few (leave type, request category) is
+  `<input type="radio" class="sr-only">` inside a styled `<label>` (`has-[:checked]` for the
+  selected look, `has-[:focus-visible]` for the ring), in a `role="radiogroup"` with
+  `aria-required` and the field-error attrs. Arrow keys move the choice; a hint is its own element
+  linked with `aria-describedby`. `SegmentedChips` stays for filters and view switchers.
+- **Native controls over frappe-ui quirks** — frappe-ui's `FormControl` swallows `description` on a
+  checkbox, so a checkbox with help text is a native `<label><input type="checkbox">` plus a `<p>`
+  linked by `aria-describedby`; a number field's hint goes in the `#description` slot with an id.
+  A roster-style switch is `<input type="checkbox" switch>`: no `role`, no `aria-checked`.
+  `lib/formControls.test.js` fails on the first two coming back.
 - **`SearchField.vue`** — a labelled `type="search"` input, 44px at every pointer. The label is
   always visible ("visible labels always" outranks every comp that drew a magnifier and a
-  placeholder); the placeholder is a hint.
+  placeholder); the placeholder is a hint. Autocorrect, autocapitalise and spellcheck are off and
+  the keyboard's key says "search"; a caller's attributes still win.
 - **`useDebouncedSearch`** (`lib/useDebouncedSearch.js`) — 250ms after the last key, and only the
   newest query may write the results: a slow answer to "pat" landing after "patel" is dropped.
   `loading` is true from the keystroke, so a list says it is searching instead of showing the

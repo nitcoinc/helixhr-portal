@@ -157,11 +157,20 @@ test.describe('employee', () => {
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
 
-    // The type is a chip carrying its own balance, not a select.
-    const casual = dialog.getByRole('button', { name: /^Casual/ })
-    await expect(casual).toBeVisible()
-    await casual.click()
-    await expect(casual).toHaveAttribute('aria-pressed', 'true')
+    // The type is a radio chip carrying its own balance, not a select.
+    const casual = dialog.getByRole('radio', { name: /^Casual/ })
+    await expect(casual).toBeAttached()
+    await dialog.locator('label').filter({ hasText: /^Casual/ }).click()
+    await expect(casual).toBeChecked()
+    // One-of-N: an arrow key moves the choice to the next type.
+    const radios = dialog.getByRole('radiogroup', { name: /^Type/ }).getByRole('radio')
+    if ((await radios.count()) > 1) {
+      await casual.focus()
+      await page.keyboard.press('ArrowRight')
+      await expect(casual).not.toBeChecked()
+      await page.keyboard.press('ArrowLeft')
+      await expect(casual).toBeChecked()
+    }
 
     // Server-derived, from HRMS's own get_number_of_leave_days -- the browser
     // never counts days itself (P2-U5 scenario 2).
@@ -200,8 +209,9 @@ test.describe('employee', () => {
 
     await dialog.getByRole('button', { name: /^Send/ }).click()
 
-    const group = dialog.getByRole('group', { name: /^Type/ })
+    const group = dialog.getByRole('radiogroup', { name: /^Type/ })
     await expect(group).toBeFocused()
+    await expect(group).toHaveAttribute('aria-required', 'true')
     await expect(group).toHaveAttribute('aria-invalid', 'true')
     const message = dialog.getByText('Choose a leave type.')
     await expect(message).toBeVisible()
@@ -261,7 +271,7 @@ test.describe('employee', () => {
     await page.goto('/helixhr/leave')
     await page.getByRole('button', { name: 'Ask for leave' }).click()
     const dialog = page.getByRole('dialog')
-    await dialog.getByRole('button', { name: /^Casual/ }).click()
+    await dialog.locator('label').filter({ hasText: /^Casual/ }).click()
 
     await expect(dialog.locator('[data-testid="leave-blocked-reason"]')).toHaveText(reason)
     await expect(dialog.getByRole('button', { name: /^Send/ })).toBeDisabled()
@@ -296,10 +306,7 @@ test.describe('employee', () => {
       // values already in it.
       await detail.getByRole('button', { name: 'Edit and resend' }).click()
       await expect(page.getByRole('dialog')).toBeVisible()
-      await expect(page.getByRole('dialog').getByRole('button', { name: /^Casual/ })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      )
+      await expect(page.getByRole('dialog').getByRole('radio', { name: /^Casual/ })).toBeChecked()
     } finally {
       await removeLeave(api, name)
       await employeeApi.dispose()
@@ -403,10 +410,7 @@ test.describe('employee', () => {
 
       await row.getByRole('button', { name: 'Apply again' }).click()
       const dialog = page.getByRole('dialog')
-      await expect(dialog.getByRole('button', { name: /^Casual/ })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      )
+      await expect(dialog.getByRole('radio', { name: /^Casual/ })).toBeChecked()
       await expect(dialog.getByRole('textbox', { name: 'From (required)' })).toHaveValue(date)
       await expect(dialog.getByLabel('To')).toHaveValue(date)
       // Not the reason: the employee writes the case afresh.

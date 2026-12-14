@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, useId, watch } from 'vue'
 import { call } from '@/lib/api'
+import { isSubmitEnter } from '@/lib/keys'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
 
 // Plan 2026-10-04-001 U3 (resolved decision 14): one scoped, single-select
@@ -113,7 +114,7 @@ function onKeydown(event) {
   } else if (event.key === 'ArrowUp') {
     event.preventDefault()
     if (options.value.length) active.value = (active.value - 1 + options.value.length) % options.value.length
-  } else if (event.key === 'Enter' && open.value && active.value >= 0) {
+  } else if (isSubmitEnter(event) && open.value && active.value >= 0) {
     event.preventDefault()
     pick(options.value[active.value])
   } else if (event.key === 'Escape') {

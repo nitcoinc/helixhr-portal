@@ -252,6 +252,36 @@ test.describe('hr', () => {
     await expect(newTask).toBeFocused()
   })
 
+  // The Enter that confirms an IME composition (or Safari's keyCode 229)
+  // must not add half-composed tasks; a plain Enter still adds them.
+  test('Enter that confirms an IME composition adds no task; a plain Enter does', async ({ page }) => {
+    const calls: string[] = []
+    await page.route('**/api/method/helixhr.api.add_tasks', async (route) => {
+      calls.push(route.request().postData() || '')
+      await route.fulfill({ json: { message: [] } })
+    })
+    await openSixtyProject(page)
+    const pane = page.getByTestId('project-tasks-pane')
+    await pane.getByTestId('project-new-task').click()
+    const input = pane.getByPlaceholder('New task')
+    await input.fill('にほん')
+    const enter = (init: KeyboardEventInit & { keyCode?: number }) =>
+      input.evaluate(
+        (el, eventInit) =>
+          el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...eventInit })),
+        init,
+      )
+    await enter({ isComposing: true })
+    await enter({ keyCode: 229 })
+    await page.waitForTimeout(300)
+    expect(calls).toHaveLength(0)
+
+    const sent = page.waitForRequest('**/api/method/helixhr.api.add_tasks')
+    await input.press('Enter')
+    expect((await sent).postData()).toContain('にほん')
+    expect(calls).toHaveLength(1)
+  })
+
   // A company access grant reads a project but never changes it (plan
   // 2026-10-14-001 KTD4). The server's own `can_edit` is flipped in flight,
   // so this proves what the page hides, not who may write.

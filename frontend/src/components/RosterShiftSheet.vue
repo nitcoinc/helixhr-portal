@@ -145,6 +145,11 @@ const skipHolidays = ref(true)
 // Propose mode, an empty cell: one day only, To follows From.
 const oneDay = ref(false)
 // 'one' | 'team' | 'pick', and the picked ids for 'pick'.
+// The native `switch` attribute: Safari 17.4+ draws a switch; elsewhere the
+// input stays a checkbox, which is then what it looks like and is announced as.
+const SWITCH_DRAWN = typeof HTMLInputElement !== 'undefined' && 'switch' in HTMLInputElement.prototype
+const switchClass = ['shrink-0', SWITCH_DRAWN ? 'h-5 w-9' : 'size-5']
+const switchHelpPad = SWITCH_DRAWN ? 'pl-11' : 'pl-7'
 const applyTo = ref('one')
 const picked = ref([])
 // A13: after a refusal, Save stays off until the form changes.
@@ -739,9 +744,8 @@ async function submit() {
           <input
             v-model="oneDay"
             type="checkbox"
-            role="switch"
-            class="size-5 shrink-0"
-            :aria-checked="oneDay ? 'true' : 'false'"
+            switch
+            :class="switchClass"
             :disabled="sending"
             data-testid="roster-one-day"
             @change="toggleOneDay"
@@ -794,9 +798,8 @@ async function submit() {
               <input
                 v-model="skipWeekends"
                 type="checkbox"
-                role="switch"
-                class="size-5 shrink-0"
-                :aria-checked="skipWeekends ? 'true' : 'false'"
+                switch
+                :class="switchClass"
                 :aria-describedby="weekendsHelpId"
                 :disabled="sending"
                 data-testid="roster-skip-weekends"
@@ -805,7 +808,7 @@ async function submit() {
             </label>
             <p
               :id="weekendsHelpId"
-              class="-mt-2 pl-7 text-xs text-ink-gray-6"
+              :class="['-mt-2 text-xs text-ink-gray-6', switchHelpPad]"
             >
               Saturday and Sunday, unless their holiday list sets weekly offs
             </p>
@@ -815,9 +818,8 @@ async function submit() {
               <input
                 v-model="skipHolidays"
                 type="checkbox"
-                role="switch"
-                class="size-5 shrink-0"
-                :aria-checked="skipHolidays ? 'true' : 'false'"
+                switch
+                :class="switchClass"
                 :aria-describedby="holidaysHelpId"
                 :disabled="sending"
                 data-testid="roster-skip-holidays"
@@ -826,7 +828,7 @@ async function submit() {
             </label>
             <p
               :id="holidaysHelpId"
-              class="-mt-2 pl-7 text-xs text-ink-gray-6"
+              :class="['-mt-2 text-xs text-ink-gray-6', switchHelpPad]"
             >
               Public holidays on their holiday list
             </p>

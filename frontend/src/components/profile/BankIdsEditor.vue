@@ -39,6 +39,11 @@ const GROUP_LABELS = {
   passport: 'Passport',
   insurance: 'Health insurance',
 }
+// Keyboard hints for the identifiers: a number pad where the value is digits,
+// capitals where it is a code. Autocorrect is off for all of them.
+const NUMERIC_FIELDS = new Set(['bank_ac_no', 'micr_code'])
+const CODE_FIELDS = new Set(['ifsc_code', 'pan_number', 'iban', 'passport_number'])
+
 const PROOF_ACCEPT = '.pdf,.png,.jpg,.jpeg,.docx,.xlsx'
 
 const editable = computed(() => props.fields.filter((field) => field.change))
@@ -309,7 +314,10 @@ onMounted(() => {
               :type="field.change.type === 'Date' ? 'date' : 'text'"
               class="min-h-11 w-full rounded-md border border-outline-gray-2 bg-surface-white px-2.5 py-1.5 text-ink-gray-9 focus:border-outline-gray-4"
               autocomplete="off"
+              autocorrect="off"
               spellcheck="false"
+              :inputmode="NUMERIC_FIELDS.has(field.fieldname) ? 'numeric' : undefined"
+              :autocapitalize="CODE_FIELDS.has(field.fieldname) ? 'characters' : undefined"
               maxlength="140"
               :placeholder="field.masked ? (field.value ? 'Type a new value to change it' : 'Type it in') : undefined"
               :aria-invalid="!!fieldErrors(field.fieldname).length"

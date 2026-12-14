@@ -32,7 +32,10 @@ test.describe('employee', () => {
     await page.getByRole('button', { name: 'Edit bank and ID details' }).click()
 
     const editor = page.getByTestId('bank-edit')
-    await editor.getByLabel('Passport number', { exact: true }).fill(number)
+    const passport = editor.getByLabel('Passport number', { exact: true })
+    await expect(passport).toHaveAttribute('autocapitalize', 'characters')
+    await expect(passport).toHaveAttribute('autocorrect', 'off')
+    await passport.fill(number)
     await expect(editor.getByTestId('bank-edit-route-passport')).toHaveText('Fills in now')
     // Core fields of a first fill are asked for before anything is sent.
     await expect(editor.getByTestId('bank-edit-group-error-passport')).toContainText('also give')
@@ -84,7 +87,9 @@ test.describe('employee', () => {
     await editor.getByTestId('bank-edit-bank_name').locator('input').first().fill('HDFC Bank')
     await expect(editor.getByTestId('bank-edit-route-bank')).toHaveText('Fills in now')
     await expect(editor.getByTestId('bank-edit-group-error-bank')).toContainText('also give')
-    await editor.getByTestId('bank-edit-bank_ac_no').locator('input').first().fill('123456789012')
+    const account = editor.getByTestId('bank-edit-bank_ac_no').locator('input').first()
+    await expect(account).toHaveAttribute('inputmode', 'numeric')
+    await account.fill('123456789012')
     await editor.getByTestId('bank-edit-bank_ac_no-confirm').fill('123456789012')
     const ifsc = editor.getByTestId('bank-edit-ifsc_code').locator('input').first()
     if (await ifsc.count()) await ifsc.fill('HDFC0000001')

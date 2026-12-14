@@ -25,6 +25,10 @@ const id = useId()
     >{{ label }}</label>
     <input
       :id="id"
+      autocorrect="off"
+      autocapitalize="none"
+      spellcheck="false"
+      enterkeyhint="search"
       v-bind="$attrs"
       :value="modelValue"
       type="search"

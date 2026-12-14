@@ -201,35 +201,45 @@ async function submit() {
     >
       {{ summary }}
     </p>
-    <!-- The group takes focus (tabindex -1) when no type is chosen on Send. -->
-    <fieldset
-      v-bind="attrs('type')"
+    <!-- One of N: radios, so a screen reader hears "1 of 4" and the arrow keys
+         move between them. The group takes focus (tabindex -1) when no type is
+         chosen on Send. -->
+    <div
+      role="radiogroup"
+      aria-labelledby="leave-type-label"
+      aria-required="true"
       tabindex="-1"
+      v-bind="attrs('type')"
     >
-      <legend class="label mb-2">
-        Type <span class="text-ink-red-3">*</span><span class="sr-only">(required)</span>
-      </legend>
+      <p
+        id="leave-type-label"
+        class="label mb-2"
+      >
+        Type <span
+          class="text-ink-red-3"
+          aria-hidden="true"
+        >*</span>
+      </p>
       <div class="flex flex-wrap gap-2">
-        <button
+        <label
           v-for="type in types"
           :key="type.leave_type"
-          type="button"
-          class="min-h-11 cursor-pointer rounded-full border px-4 text-sm transition-colors duration-200"
-          :class="
-            leaveType === type.leave_type
-              ? 'border-field bg-field text-white'
-              : 'border-outline-gray-2 bg-surface-white text-ink-gray-8 hover:bg-surface-gray-2'
-          "
-          :aria-pressed="leaveType === type.leave_type"
-          @click="leaveType = type.leave_type"
+          class="flex min-h-11 cursor-pointer items-center rounded-full border border-outline-gray-2 bg-surface-white px-4 text-sm text-ink-gray-8 transition-colors duration-200 hover:bg-surface-gray-2 has-[:checked]:border-field has-[:checked]:bg-field has-[:checked]:text-white has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink-gray-9"
         >
+          <input
+            v-model="leaveType"
+            type="radio"
+            name="leave-type"
+            class="sr-only"
+            :value="type.leave_type"
+          >
           <span class="font-medium">{{ chipLabel(type) }}</span>
           <span
             v-if="balanceLabel(type)"
             class="tabular ml-2"
             :class="leaveType === type.leave_type ? 'text-blue-200' : 'text-ink-gray-5'"
           >{{ balanceLabel(type) }}</span>
-        </button>
+        </label>
       </div>
       <p
         v-if="errors.type"
@@ -244,7 +254,7 @@ async function submit() {
       >
         You have no leave types allocated yet. Ask HR.
       </p>
-    </fieldset>
+    </div>
 
     <div class="grid grid-cols-2 gap-3">
       <div>

@@ -198,14 +198,16 @@ watch(() => active.value.key, () => (editingBank.value = false))
 // ── Editable contact fields, one Save bar ──────────────────────────────
 // `update_my_profile` takes several fields at once, so one bar saves
 // whatever actually changed and says how much that is.
+// `autocomplete` follows the field's purpose. The emergency contact is another
+// person's data, so the browser is told not to fill it from the user's own.
 const EDITABLE_FIELDS = [
-  { field: 'cell_number', label: 'Mobile', type: 'text' },
-  { field: 'personal_email', label: 'Personal email', type: 'email' },
-  { field: 'current_address', label: 'Current address', type: 'textarea' },
+  { field: 'cell_number', label: 'Mobile', type: 'tel', autocomplete: 'tel' },
+  { field: 'personal_email', label: 'Personal email', type: 'email', autocomplete: 'email' },
+  { field: 'current_address', label: 'Current address', type: 'textarea', autocomplete: 'street-address' },
   { field: 'permanent_address', label: 'Permanent address', type: 'textarea' },
-  { field: 'person_to_be_contacted', label: 'Emergency contact name', type: 'text' },
-  { field: 'relation', label: 'Relation', type: 'text' },
-  { field: 'emergency_phone_number', label: 'Emergency contact phone', type: 'text' },
+  { field: 'person_to_be_contacted', label: 'Emergency contact name', type: 'text', autocomplete: 'off' },
+  { field: 'relation', label: 'Relation', type: 'text', autocomplete: 'off' },
+  { field: 'emergency_phone_number', label: 'Emergency contact phone', type: 'tel', autocomplete: 'off' },
 ]
 
 const form = reactive({})
@@ -544,6 +546,7 @@ async function saveChanges() {
                   v-model="form[row.field]"
                   :label="row.label"
                   :type="row.type"
+                  :autocomplete="row.autocomplete"
                 />
               </div>
             </form>

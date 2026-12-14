@@ -13,6 +13,7 @@ import { computed, nextTick, ref, toRef, watch } from 'vue'
 import { createResource, Button } from 'frappe-ui'
 import SearchField from '@/components/SearchField.vue'
 import { useFieldErrors } from '@/lib/fieldErrors'
+import { isSubmitEnter } from '@/lib/keys'
 import { TASK_PASTE_LIMIT, parseTaskLines } from '@/lib/projects'
 import { useProjectPane } from '@/lib/useProjectPane'
 
@@ -68,6 +69,13 @@ async function closeForm() {
 function toggleForm() {
   if (formOpen.value) closeForm()
   else openForm()
+}
+
+// Enter adds the tasks, except the one that confirms an IME composition.
+function onTasksEnter(event) {
+  if (!isSubmitEnter(event)) return
+  event.preventDefault()
+  submitTasks()
 }
 
 /** One `add_tasks` call for every line (R4): all of them land, or none. */
@@ -222,7 +230,7 @@ watch(
           errors.tasks || tooManyTasks ? `project-new-tasks-hint ${errorId('tasks')}` : 'project-new-tasks-hint'
         "
         class="block w-full rounded-md border border-outline-gray-2 bg-surface-white px-2.5 py-1.5 text-sm text-ink-gray-8"
-        @keydown.enter.exact.prevent="submitTasks"
+        @keydown.enter.exact="onTasksEnter"
       />
       <p
         id="project-new-tasks-hint"
@@ -312,7 +320,7 @@ watch(
             maxlength="140"
             :aria-label="`Rename ${task.subject}`"
             class="min-w-0 flex-1 rounded-md border border-outline-gray-2 px-2.5 py-1.5 text-sm text-ink-gray-8"
-            @keyup.enter="saveRename(task)"
+            @keydown.enter="isSubmitEnter($event) && saveRename(task)"
             @keyup.esc="cancelRename"
           >
           <Button

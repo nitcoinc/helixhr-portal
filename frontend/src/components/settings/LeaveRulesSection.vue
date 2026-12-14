@@ -18,6 +18,12 @@ const formError = ref('')
 const saved = ref(false)
 const formEl = ref(null)
 const { errors, errorId, aria, ensure, reset: resetErrors, clearOnChange, focusFirst } = useFieldErrors('leave-rules')
+// The hint is always read with the field; the error joins it when there is one.
+const graceDescribedBy = computed(() =>
+  ['settings-leave-rules-grace-hint', errors.backdated_grace_days && errorId('backdated_grace_days')]
+    .filter(Boolean)
+    .join(' '),
+)
 clearOnChange('backdated_grace_days', () => form.backdated_grace_days)
 
 watch(
@@ -105,9 +111,18 @@ async function submit() {
           label="Working days back"
           :disabled="awaitingRules"
           required
-          description="0 to 365. 0 means no backdating at all."
           v-bind="aria('backdated_grace_days')"
-        />
+          :aria-describedby="graceDescribedBy"
+        >
+          <template #description>
+            <p
+              id="settings-leave-rules-grace-hint"
+              class="text-p-xs text-ink-gray-6"
+            >
+              0 to 365. 0 means no backdating at all.
+            </p>
+          </template>
+        </FormControl>
         <p
           v-if="errors.backdated_grace_days"
           :id="errorId('backdated_grace_days')"

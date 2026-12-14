@@ -245,32 +245,50 @@ async function submit() {
       skeleton="field"
       skeleton-height="h-28"
     >
-      <!-- The group takes focus (tabindex -1) when none is chosen on Send. -->
-      <fieldset
-        v-bind="attrs('category')"
+      <!-- One of N: radios, so a screen reader hears "1 of 4" and the arrow keys
+           move between them. The group takes focus (tabindex -1) when none is
+           chosen on Send. -->
+      <div
+        role="radiogroup"
+        aria-labelledby="request-category-label"
+        aria-required="true"
         tabindex="-1"
+        v-bind="attrs('category')"
       >
-        <legend class="label mb-2">
-          What is it about? <span class="text-ink-red-3">*</span><span class="sr-only">(required)</span>
-        </legend>
+        <p
+          id="request-category-label"
+          class="label mb-2"
+        >
+          What is it about? <span
+            class="text-ink-red-3"
+            aria-hidden="true"
+          >*</span>
+        </p>
         <div class="grid grid-cols-2 gap-2">
-          <button
-            v-for="option in categoryOptions"
+          <label
+            v-for="(option, index) in categoryOptions"
             :key="option.name"
-            type="button"
-            :disabled="frozen"
-            class="min-h-11 cursor-pointer rounded-lg border p-3 text-left transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-60"
-            :class="
-              category === option.name
-                ? 'border-field bg-surface-white ring-1 ring-field'
-                : 'border-outline-gray-2 bg-surface-white hover:bg-surface-gray-2'
-            "
-            :aria-pressed="category === option.name"
-            @click="category = option.name"
+            class="min-h-11 cursor-pointer rounded-lg border border-outline-gray-2 bg-surface-white p-3 text-left transition-colors duration-200 hover:bg-surface-gray-2 has-[:checked]:border-field has-[:checked]:ring-1 has-[:checked]:ring-field has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60 has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink-gray-9"
           >
-            <span class="block font-medium text-ink-gray-9">{{ option.category_name }}</span>
-            <span class="mt-0.5 block text-sm text-ink-gray-6">{{ option.hint }}</span>
-          </button>
+            <input
+              v-model="category"
+              type="radio"
+              name="request-category"
+              class="sr-only"
+              :value="option.name"
+              :disabled="frozen"
+              :aria-labelledby="`request-category-${index}-name`"
+              :aria-describedby="`request-category-${index}-hint`"
+            >
+            <span
+              :id="`request-category-${index}-name`"
+              class="block font-medium text-ink-gray-9"
+            >{{ option.category_name }}</span>
+            <span
+              :id="`request-category-${index}-hint`"
+              class="mt-0.5 block text-sm text-ink-gray-6"
+            >{{ option.hint }}</span>
+          </label>
         </div>
         <p
           v-if="errors.category"
@@ -279,7 +297,7 @@ async function submit() {
         >
           {{ errors.category }}
         </p>
-      </fieldset>
+      </div>
     </AsyncState>
 
     <div>

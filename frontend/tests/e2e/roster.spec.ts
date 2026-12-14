@@ -635,7 +635,7 @@ test.describe('manager roster requests', () => {
 
     const oneDay = sheet.getByTestId('roster-one-day')
     await oneDay.check()
-    await expect(oneDay).toHaveAttribute('aria-checked', 'true')
+    await expect(oneDay).toBeChecked()
     await expect(sheet.getByLabel('To (optional)')).toHaveCount(0)
     await expect(sheet.getByTestId('roster-skip-weekends')).toHaveCount(0)
     await expect(sheet.getByTestId('roster-skip-holidays')).toHaveCount(0)
@@ -665,8 +665,13 @@ test.describe('manager roster requests', () => {
     const monday = await sheet.getByLabel('From').inputValue()
     await page.locator('#roster-shift-type').selectOption(SHIFT)
     await sheet.getByLabel('To (optional)').fill(addDays(monday, 13))
-    const weekends = sheet.getByRole('switch', { name: 'Skip weekends' })
-    const holidays = sheet.getByRole('switch', { name: 'Skip holidays' })
+    // The native `switch` attribute: a checkbox here, a switch in Safari 17.4+.
+    const toggle = (name: string) =>
+      sheet.getByRole('checkbox', { name }).or(sheet.getByRole('switch', { name }))
+    const weekends = toggle('Skip weekends')
+    const holidays = toggle('Skip holidays')
+    await expect(weekends).not.toHaveAttribute('aria-checked')
+    await expect(weekends).not.toHaveAttribute('role')
     await expect(weekends).toBeChecked()
     await expect(holidays).toBeChecked()
     await expect(weekends).toHaveAccessibleDescription('Saturday and Sunday, unless their holiday list sets weekly offs')

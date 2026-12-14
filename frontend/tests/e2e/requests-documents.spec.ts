@@ -150,21 +150,21 @@ test.describe('employee', () => {
       ['IT / Asset', 'Laptop, access, badge'],
       ['Other', 'Anything HR can help with'],
     ]) {
-      const tile = sheet.getByRole('button', { name: new RegExp(`^${title}`) })
-      await expect(tile).toBeVisible()
-      await expect(tile).toContainText(hint)
+      const tile = sheet.getByRole('radio', { name: new RegExp(`^${title}`) })
+      await expect(tile).toBeAttached()
+      await expect(tile).toHaveAccessibleDescription(hint)
     }
 
     // HR Letter is the resting choice, and it says so rather than looking so.
-    await expect(sheet.getByRole('button', { name: /^HR Letter/ })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
-    await sheet.getByRole('button', { name: /^Payroll/ }).click()
-    await expect(sheet.getByRole('button', { name: /^Payroll/ })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    await expect(sheet.getByRole('radio', { name: /^HR Letter/ })).toBeChecked()
+    // Arrow keys move through the one-of-N group.
+    await sheet.getByRole('radio', { name: /^HR Letter/ }).focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(sheet.getByRole('radio', { name: /^HR Letter/ })).not.toBeChecked()
+    await expect(sheet.getByRole('radio', { checked: true })).toHaveCount(1)
+    await page.keyboard.press('ArrowUp')
+    await expect(sheet.getByRole('radio', { name: /^HR Letter/ })).toBeChecked()
+    await expect(sheet.getByRole('radiogroup', { name: /What is it about/ })).toHaveAttribute('aria-required', 'true')
 
     // The limits are on screen before the file picker is used, not after the
     // upload is refused.
@@ -184,7 +184,7 @@ test.describe('employee', () => {
     await subject.fill('')
 
     // IT / Asset goes to the IT Team, so the button says who receives it.
-    await sheet.getByRole('button', { name: /^IT \/ Asset/ }).click()
+    await sheet.getByRole('radio', { name: /^IT \/ Asset/ }).check({ force: true })
     await expect(sheet.getByRole('button', { name: 'Send to IT' })).toBeEnabled()
     await expect(sheet.getByRole('button', { name: 'Send to HR' })).toHaveCount(0)
   })
