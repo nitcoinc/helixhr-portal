@@ -543,7 +543,7 @@ test.describe('toaster queue', () => {
     await page.goto('/helixhr/reports/leave_ledger?from_date=2000-01-01&to_date=2100-01-01')
     await expect(page.getByRole('heading', { name: 'Leave ledger', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Export', exact: true }).click()
-    await page.getByRole('menuitem', { name: /CSV/ }).click()
+    await page.getByRole('button', { name: /CSV/ }).click()
 
     // The queued message asked for the chunk itself, idle still held.
     await expect.poll(() => requested.length).toBe(1)

@@ -352,6 +352,7 @@ const quietWeek = computed(() => !noReports.value && !hasLeave.value)
       :tabs="TABS"
       :model-value="tab"
       label="Team views"
+      panel-id="team-views"
       data-testid="team-tabs"
       @update:model-value="showTab"
     />
@@ -362,377 +363,383 @@ const quietWeek = computed(() => !noReports.value && !hasLeave.value)
          state, so the arrows keep working while the week behind them is
          loading, failing, or empty. -->
     <div
-      v-if="!forbidden"
-      class="mb-4 flex flex-wrap items-center gap-2"
+      :role="forbidden ? undefined : 'tabpanel'"
+      :aria-labelledby="forbidden ? undefined : `team-views-tab-${tab}`"
     >
-      <button
-        class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-outline-gray-2 text-ink-gray-7 hover:bg-surface-gray-2"
-        type="button"
-        aria-label="Previous week"
-        @click="prevWeek"
+      <div
+        v-if="!forbidden"
+        class="mb-4 flex flex-wrap items-center gap-2"
       >
-        <Icon name="chevronLeft" />
-      </button>
-      <button
-        class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-outline-gray-2 text-ink-gray-7 hover:bg-surface-gray-2"
-        type="button"
-        aria-label="Next week"
-        @click="nextWeek"
-      >
-        <Icon name="chevronRight" />
-      </button>
-      <h2 class="type-section tabular ml-1 min-w-0 flex-1 basis-48 text-ink-gray-9">
-        {{ formatDateRange(weekStart, weekEnd) }}
-      </h2>
-      <button
-        v-if="!isCurrentWeek"
-        class="-my-2 ml-auto inline-flex min-h-11 shrink-0 cursor-pointer items-center text-sm font-medium text-ink-blue-link underline underline-offset-2"
-        type="button"
-        @click="thisWeek"
-      >
-        This week
-      </button>
-    </div>
+        <button
+          class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-outline-gray-2 text-ink-gray-7 hover:bg-surface-gray-2"
+          type="button"
+          aria-label="Previous week"
+          @click="prevWeek"
+        >
+          <Icon name="chevronLeft" />
+        </button>
+        <button
+          class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-outline-gray-2 text-ink-gray-7 hover:bg-surface-gray-2"
+          type="button"
+          aria-label="Next week"
+          @click="nextWeek"
+        >
+          <Icon name="chevronRight" />
+        </button>
+        <h2 class="type-section tabular ml-1 min-w-0 flex-1 basis-48 text-ink-gray-9">
+          {{ formatDateRange(weekStart, weekEnd) }}
+        </h2>
+        <button
+          v-if="!isCurrentWeek"
+          class="-my-2 ml-auto inline-flex min-h-11 shrink-0 cursor-pointer items-center text-sm font-medium text-ink-blue-link underline underline-offset-2"
+          type="button"
+          @click="thisWeek"
+        >
+          This week
+        </button>
+      </div>
 
-    <AsyncState
-      v-if="tab === 'leaves'"
-      section="team"
-      :resource="team"
-      :empty="noReports"
-      :empty-title="emptyTitle"
-      :empty-body="emptyBody"
-      skeleton="field"
-      skeleton-height="h-40"
-    >
-      <!-- The one anchored region: who is out today, and whether anything
+      <AsyncState
+        v-if="tab === 'leaves'"
+        section="team"
+        :resource="team"
+        :empty="noReports"
+        :empty-title="emptyTitle"
+        :empty-body="emptyBody"
+        skeleton="field"
+        skeleton-height="h-40"
+      >
+        <!-- The one anchored region: who is out today, and whether anything
            is waiting on this manager. Signal yellow is legal only in
            here. -->
-      <section
-        class="surface-field elev-2 mb-4 p-4"
-        aria-label="Out today"
-      >
-        <h2 class="label !text-blue-200 mb-2">
-          Out today
-        </h2>
-        <template v-if="!isCurrentWeek">
-          <p class="text-sm text-blue-100">
-            You're looking at another week. Come back to this week to see who is out today.
-          </p>
-          <p class="mt-3">
-            <button
-              type="button"
-              class="min-h-11 cursor-pointer text-sm font-bold text-signal hover:underline"
-              @click="thisWeek"
-            >
-              Go to this week
-            </button>
-          </p>
-        </template>
-        <template v-else-if="outToday.length">
-          <p class="font-heading text-lg font-bold text-white">
-            {{ outTodayNames }}
-          </p>
-          <ul class="mt-2 space-y-1">
-            <li
-              v-for="row in outToday"
-              :key="`${row.employee}-${row.leave_type}`"
-              class="text-sm text-blue-100"
-            >
-              {{ outTodayLine(row) }}
-            </li>
-          </ul>
-        </template>
-        <p
-          v-else
-          class="text-sm text-blue-100"
+        <section
+          class="surface-field elev-2 mb-4 p-4"
+          aria-label="Out today"
         >
-          Everyone on your team is in today.
-        </p>
-
-        <p
-          v-if="waitingCount"
-          class="mt-3"
-        >
-          <router-link
-            :to="{ name: 'Approvals' }"
-            class="tabular -my-2 inline-flex min-h-11 items-center gap-2 rounded-full bg-signal px-3 text-sm font-bold text-field"
-          >
-            <Icon
-              name="chevronRight"
-              class="h-4 w-4"
-            />
-            {{ waitingCount }} {{ waitingCount === 1 ? 'request' : 'requests' }} still waiting —
-            decide
-          </router-link>
-        </p>
-      </section>
-
-      <!-- U17 (MH-16): the toggle narrows the grid, so it is a desktop
-           control; the phone list below already holds only people off. -->
-      <div class="mb-3 hidden lg:block">
-        <SegmentedChips
-          v-model="onlyOff"
-          label="Whose week to show"
-          :options="OFF_OPTIONS"
-          :disabled="!hasLeave"
-          :aria-describedby="quietWeek ? 'team-quiet-week' : undefined"
-        />
-      </div>
-      <p
-        v-if="quietWeek"
-        id="team-quiet-week"
-        class="mb-3 text-sm text-ink-gray-6"
-      >
-        Nobody is off this week. Use the arrows to look at another week.
-      </p>
-
-      <!-- Desktop: the week across, one row per report. Wide content
-           scrolls inside its own container, never the page. -->
-      <div class="hidden lg:block">
-        <div
-          class="surface-card elev-1 overflow-x-auto p-4"
-          role="group"
-          aria-label="Team week"
-        >
-          <div class="min-w-[44rem]">
-            <div class="grid grid-cols-[11rem_1fr] gap-3">
-              <span />
-              <div
-                class="grid grid-cols-7 gap-1"
-                aria-hidden="true"
+          <h2 class="label !text-blue-200 mb-2">
+            Out today
+          </h2>
+          <template v-if="!isCurrentWeek">
+            <p class="text-sm text-blue-100">
+              You're looking at another week. Come back to this week to see who is out today.
+            </p>
+            <p class="mt-3">
+              <button
+                type="button"
+                class="min-h-11 cursor-pointer text-sm font-bold text-signal hover:underline"
+                @click="thisWeek"
               >
+                Go to this week
+              </button>
+            </p>
+          </template>
+          <template v-else-if="outToday.length">
+            <p class="font-heading text-lg font-bold text-white">
+              {{ outTodayNames }}
+            </p>
+            <ul class="mt-2 space-y-1">
+              <li
+                v-for="row in outToday"
+                :key="`${row.employee}-${row.leave_type}`"
+                class="text-sm text-blue-100"
+              >
+                {{ outTodayLine(row) }}
+              </li>
+            </ul>
+          </template>
+          <p
+            v-else
+            class="text-sm text-blue-100"
+          >
+            Everyone on your team is in today.
+          </p>
+
+          <p
+            v-if="waitingCount"
+            class="mt-3"
+          >
+            <router-link
+              :to="{ name: 'Approvals' }"
+              class="tabular -my-2 inline-flex min-h-11 items-center gap-2 rounded-full bg-signal px-3 text-sm font-bold text-field"
+            >
+              <Icon
+                name="chevronRight"
+                class="h-4 w-4"
+              />
+              {{ waitingCount }} {{ waitingCount === 1 ? 'request' : 'requests' }} still waiting —
+              decide
+            </router-link>
+          </p>
+        </section>
+
+        <!-- U17 (MH-16): the toggle narrows the grid, so it is a desktop
+           control; the phone list below already holds only people off. -->
+        <div class="mb-3 hidden lg:block">
+          <SegmentedChips
+            v-model="onlyOff"
+            label="Whose week to show"
+            :options="OFF_OPTIONS"
+            :disabled="!hasLeave"
+            :aria-describedby="quietWeek ? 'team-quiet-week' : undefined"
+          />
+        </div>
+        <p
+          v-if="quietWeek"
+          id="team-quiet-week"
+          class="mb-3 text-sm text-ink-gray-6"
+        >
+          Nobody is off this week. Use the arrows to look at another week.
+        </p>
+
+        <!-- Desktop: the week across, one row per report. Wide content
+           scrolls inside its own container, never the page. -->
+        <div class="hidden lg:block">
+          <div
+            class="surface-card elev-1 overflow-x-auto p-4"
+            tabindex="0"
+            role="region"
+            aria-label="Team week"
+          >
+            <div class="min-w-[44rem]">
+              <div class="grid grid-cols-[11rem_1fr] gap-3">
+                <span />
                 <div
-                  v-for="(day, index) in days"
-                  :key="day.date"
-                  class="text-center"
+                  class="grid grid-cols-7 gap-1"
+                  aria-hidden="true"
                 >
-                  <p class="label !text-ink-gray-5">
-                    {{ WEEKDAYS[index] }}
-                  </p>
-                  <p
-                    class="tabular text-sm font-medium"
-                    :class="day.is_weekend || day.is_holiday ? 'text-ink-gray-5' : 'text-ink-gray-9'"
+                  <div
+                    v-for="(day, index) in days"
+                    :key="day.date"
+                    class="text-center"
                   >
-                    {{ tile(day.date).day }}
-                  </p>
+                    <p class="label !text-ink-gray-5">
+                      {{ WEEKDAYS[index] }}
+                    </p>
+                    <p
+                      class="tabular text-sm font-medium"
+                      :class="day.is_weekend || day.is_holiday ? 'text-ink-gray-5' : 'text-ink-gray-9'"
+                    >
+                      {{ tile(day.date).day }}
+                    </p>
+                  </div>
                 </div>
               </div>
-            </div>
-
-            <div
-              v-for="report in gridReports"
-              :key="report.employee"
-              class="mt-3 grid grid-cols-[11rem_1fr] items-start gap-3 border-t border-outline-gray-2 pt-3"
-              data-testid="team-row"
-              :data-employee="report.employee_name"
-            >
-              <div class="flex min-w-0 items-center gap-2">
-                <Avatar
-                  class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-gray-2 text-xs font-bold text-ink-gray-7"
-                  :photo-url="report.photo_url"
-                  :initials="report.initials"
-                  :size="32"
-                />
-                <span class="min-w-0 truncate text-sm font-medium text-ink-gray-9">
-                  {{ report.employee_name }}
-                </span>
-              </div>
 
               <div
-                class="grid grid-cols-7 gap-1"
-                :style="trackStyle(report)"
+                v-for="report in gridReports"
+                :key="report.employee"
+                class="mt-3 grid grid-cols-[11rem_1fr] items-start gap-3 border-t border-outline-gray-2 pt-3"
+                data-testid="team-row"
+                :data-employee="report.employee_name"
               >
-                <!-- The seven day tracks, dimmed where this person is not
+                <div class="flex min-w-0 items-center gap-2">
+                  <Avatar
+                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-gray-2 text-xs font-bold text-ink-gray-7"
+                    :photo-url="report.photo_url"
+                    :initials="report.initials"
+                    :size="32"
+                  />
+                  <span class="min-w-0 truncate text-sm font-medium text-ink-gray-9">
+                    {{ report.employee_name }}
+                  </span>
+                </div>
+
+                <div
+                  class="grid grid-cols-7 gap-1"
+                  :style="trackStyle(report)"
+                >
+                  <!-- The seven day tracks, dimmed where this person is not
                      expected at work. Behind the bars, not beside them. -->
-                <span
-                  v-for="(day, index) in days"
-                  :key="day.date"
-                  class="rounded"
-                  :class="cellTone(day, report)"
-                  :style="{ gridColumn: String(index + 1), gridRow: '1 / -1' }"
-                  aria-hidden="true"
-                />
-                <span
-                  v-for="(leave, position) in report.leaves"
-                  :key="leave.name"
-                  class="flex items-center overflow-hidden truncate rounded px-2 text-xs font-medium"
-                  :class="barTone(leave)"
-                  data-testid="team-bar"
-                  :style="barStyle(leave, position)"
-                >{{ barLabel(leave) }}</span>
+                  <span
+                    v-for="(day, index) in days"
+                    :key="day.date"
+                    class="rounded"
+                    :class="cellTone(day, report)"
+                    :style="{ gridColumn: String(index + 1), gridRow: '1 / -1' }"
+                    aria-hidden="true"
+                  />
+                  <span
+                    v-for="(leave, position) in report.leaves"
+                    :key="leave.name"
+                    class="flex items-center overflow-hidden truncate rounded px-2 text-xs font-medium"
+                    :class="barTone(leave)"
+                    data-testid="team-bar"
+                    :style="barStyle(leave, position)"
+                  >{{ barLabel(leave) }}</span>
+                </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- Phone: one row per leave with its range (MH-18), then the
+        <!-- Phone: one row per leave with its range (MH-18), then the
            week's holidays in one line. -->
-      <ul
-        v-if="leaveRows.length"
-        class="space-y-2 lg:hidden"
-        data-testid="team-leave-list"
-      >
-        <li
-          v-for="row in leaveRows"
-          :key="row.key"
-          class="surface-card elev-1 flex flex-wrap items-center gap-x-3 gap-y-1 p-3"
-          data-testid="team-leave-row"
-          :data-employee="row.employee_name"
+        <ul
+          v-if="leaveRows.length"
+          class="space-y-2 lg:hidden"
+          data-testid="team-leave-list"
         >
-          <Avatar
-            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-gray-2 text-xs font-bold text-ink-gray-7"
-            :photo-url="row.photo_url"
-            :initials="row.initials"
-            :size="32"
-          />
-          <span class="min-w-24 flex-1">
-            <span class="block truncate text-sm font-medium text-ink-gray-9">{{ row.employee_name }}</span>
-            <span class="tabular block text-sm text-ink-gray-6">{{ row.range }}</span>
-          </span>
-          <span
-            class="shrink-0 rounded-full px-2 py-0.5 text-xs font-medium"
-            :class="barTone(row)"
-          >{{ row.label }}</span>
-        </li>
-      </ul>
-      <p
-        v-if="holidayLine"
-        class="mt-3 text-sm text-ink-gray-6 lg:hidden"
-      >
-        Holiday: {{ holidayLine }}
-      </p>
+          <li
+            v-for="row in leaveRows"
+            :key="row.key"
+            class="surface-card elev-1 flex flex-wrap items-center gap-x-3 gap-y-1 p-3"
+            data-testid="team-leave-row"
+            :data-employee="row.employee_name"
+          >
+            <Avatar
+              class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-gray-2 text-xs font-bold text-ink-gray-7"
+              :photo-url="row.photo_url"
+              :initials="row.initials"
+              :size="32"
+            />
+            <span class="min-w-24 flex-1">
+              <span class="block truncate text-sm font-medium text-ink-gray-9">{{ row.employee_name }}</span>
+              <span class="tabular block text-sm text-ink-gray-6">{{ row.range }}</span>
+            </span>
+            <span
+              class="shrink-0 rounded-full px-2 py-0.5 text-xs font-medium"
+              :class="barTone(row)"
+            >{{ row.label }}</span>
+          </li>
+        </ul>
+        <p
+          v-if="holidayLine"
+          class="mt-3 text-sm text-ink-gray-6 lg:hidden"
+        >
+          Holiday: {{ holidayLine }}
+        </p>
 
-      <!-- Legend, then the scope. Both are the same kind of statement: what
+        <!-- Legend, then the scope. Both are the same kind of statement: what
            this screen is showing, and what it is deliberately not. -->
-      <ul
-        class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-ink-gray-6"
-        aria-label="Legend"
-      >
-        <!-- MH-20: the pastel fills measure ~1.2:1 on paper; each swatch carries
+        <ul
+          class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-ink-gray-6"
+          aria-label="Legend"
+        >
+          <!-- MH-20: the pastel fills measure ~1.2:1 on paper; each swatch carries
              its own ink edge (>= 3:1), as Attendance's legend does (ED-16). -->
-        <li class="inline-flex items-center gap-1.5">
-          <span
-            class="h-3 w-6 rounded border bg-surface-green-2 border-[color:var(--ink-green-3)]"
-            aria-hidden="true"
-          />
-          Approved
-        </li>
-        <li class="inline-flex items-center gap-1.5">
-          <span
-            class="h-3 w-6 rounded border bg-surface-amber-1 border-[color:var(--ink-amber-3)]"
-            aria-hidden="true"
-          />
-          Waiting for a decision
-        </li>
-        <!-- The phone has no grid to dim, so this one is desktop's. -->
-        <li class="hidden items-center gap-1.5 lg:inline-flex">
-          <span
-            class="h-3 w-6 rounded border bg-surface-gray-3 border-[color:var(--ink-gray-5)]"
-            aria-hidden="true"
-          />
-          Weekend or holiday
-        </li>
-      </ul>
+          <li class="inline-flex items-center gap-1.5">
+            <span
+              class="h-3 w-6 rounded border bg-surface-green-2 border-[color:var(--ink-green-3)]"
+              aria-hidden="true"
+            />
+            Approved
+          </li>
+          <li class="inline-flex items-center gap-1.5">
+            <span
+              class="h-3 w-6 rounded border bg-surface-amber-1 border-[color:var(--ink-amber-3)]"
+              aria-hidden="true"
+            />
+            Waiting for a decision
+          </li>
+          <!-- The phone has no grid to dim, so this one is desktop's. -->
+          <li class="hidden items-center gap-1.5 lg:inline-flex">
+            <span
+              class="h-3 w-6 rounded border bg-surface-gray-3 border-[color:var(--ink-gray-5)]"
+              aria-hidden="true"
+            />
+            Weekend or holiday
+          </li>
+        </ul>
 
-      <p class="mt-3 text-sm text-ink-gray-5">
-        Only the people who report to you, and only this week.<template v-if="notShown">
-          {{ notShown }} more {{ notShown === 1 ? 'person is' : 'people are' }} not shown.
-        </template>
-        Reasons for leave aren't shown here.
-      </p>
-    </AsyncState>
+        <p class="mt-3 text-sm text-ink-gray-5">
+          Only the people who report to you, and only this week.<template v-if="notShown">
+            {{ notShown }} more {{ notShown === 1 ? 'person is' : 'people are' }} not shown.
+          </template>
+          Reasons for leave aren't shown here.
+        </p>
+      </AsyncState>
 
-    <!-- Plan 2026-10-04-003 U4: the Timesheets tab. Every current direct
+      <!-- Plan 2026-10-04-003 U4: the Timesheets tab. Every current direct
          report's week, in any state -- the state an approved week keeps
          *after* its share is gone (R2, R4). -->
-    <AsyncState
-      v-else
-      section="team-timesheets"
-      :resource="teamTimesheets"
-      :empty="noReports"
-      :empty-title="emptyTitle"
-      empty-body="The weeks of the people who report to you show up here."
-      skeleton="row"
-      :skeleton-rows="4"
-    >
-      <ul class="space-y-2">
-        <li
-          v-for="row in timesheetReports"
-          :key="row.employee"
-        >
-          <component
-            :is="row.timesheet ? 'button' : 'div'"
-            class="surface-card elev-1 block w-full p-3 text-left"
-            :class="row.timesheet ? 'cursor-pointer hover:elev-2' : ''"
-            :type="row.timesheet ? 'button' : undefined"
-            :data-testid="'team-timesheet-row'"
-            :data-employee="row.employee_name"
-            @click="openMember(row)"
+      <AsyncState
+        v-else
+        section="team-timesheets"
+        :resource="teamTimesheets"
+        :empty="noReports"
+        :empty-title="emptyTitle"
+        empty-body="The weeks of the people who report to you show up here."
+        skeleton="row"
+        :skeleton-rows="4"
+      >
+        <ul class="space-y-2">
+          <li
+            v-for="row in timesheetReports"
+            :key="row.employee"
           >
-            <span class="flex items-center gap-3">
-              <Avatar
-                class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-gray-2 text-xs font-bold text-ink-gray-7"
-                :photo-url="row.photo_url"
-                :initials="row.initials"
-                :size="32"
-              />
-              <span class="min-w-0 flex-1 truncate font-medium text-ink-gray-9">
-                {{ row.employee_name }}
+            <component
+              :is="row.timesheet ? 'button' : 'div'"
+              class="surface-card elev-1 block w-full p-3 text-left"
+              :class="row.timesheet ? 'cursor-pointer hover:elev-2' : ''"
+              :type="row.timesheet ? 'button' : undefined"
+              :data-testid="'team-timesheet-row'"
+              :data-employee="row.employee_name"
+              @click="openMember(row)"
+            >
+              <span class="flex items-center gap-3">
+                <Avatar
+                  class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-gray-2 text-xs font-bold text-ink-gray-7"
+                  :photo-url="row.photo_url"
+                  :initials="row.initials"
+                  :size="32"
+                />
+                <span class="min-w-0 flex-1 truncate font-medium text-ink-gray-9">
+                  {{ row.employee_name }}
+                </span>
+                <StatusBadge
+                  v-if="row.state"
+                  kind="timesheet"
+                  :status="row.state"
+                />
+                <span
+                  v-else
+                  class="rounded-full bg-surface-gray-2 px-2 py-0.5 text-xs font-medium text-ink-gray-7"
+                >
+                  Not started
+                </span>
+                <span
+                  v-if="row.open_change"
+                  class="shrink-0 rounded-full bg-surface-amber-1 px-2 py-0.5 text-xs font-medium text-ink-amber-3"
+                >
+                  Change requested
+                </span>
               </span>
-              <StatusBadge
-                v-if="row.state"
-                kind="timesheet"
-                :status="row.state"
-              />
-              <span
-                v-else
-                class="rounded-full bg-surface-gray-2 px-2 py-0.5 text-xs font-medium text-ink-gray-7"
-              >
-                Not started
-              </span>
-              <span
-                v-if="row.open_change"
-                class="shrink-0 rounded-full bg-surface-amber-1 px-2 py-0.5 text-xs font-medium text-ink-amber-3"
-              >
-                Change requested
-              </span>
-            </span>
 
-            <!-- The per-day strip, then the totals: a week that is short or
+              <!-- The per-day strip, then the totals: a week that is short or
                  gappy reads at arm's length, which is the whole point of the
                  tab (R2). -->
-            <span class="mt-2 flex items-center gap-1">
-              <span
-                v-for="date in weekDates"
-                :key="date"
-                class="tabular flex h-7 min-w-0 flex-1 items-center justify-center rounded bg-surface-gray-1 text-xs text-ink-gray-7"
-                :class="dayHours(row, date) ? 'bg-surface-gray-2 font-medium text-ink-gray-9' : ''"
-              >
-                {{ dayHours(row, date) ?? '·' }}
+              <span class="mt-2 flex items-center gap-1">
+                <span
+                  v-for="date in weekDates"
+                  :key="date"
+                  class="tabular flex h-7 min-w-0 flex-1 items-center justify-center rounded bg-surface-gray-1 text-xs text-ink-gray-7"
+                  :class="dayHours(row, date) ? 'bg-surface-gray-2 font-medium text-ink-gray-9' : ''"
+                >
+                  {{ dayHours(row, date) ?? '·' }}
+                </span>
               </span>
-            </span>
 
-            <span class="mt-2 flex items-center justify-between gap-3 text-sm">
-              <span class="min-w-0 truncate text-ink-gray-6">
-                {{ projectLabel(row) || 'No projects booked' }}
+              <span class="mt-2 flex items-center justify-between gap-3 text-sm">
+                <span class="min-w-0 truncate text-ink-gray-6">
+                  {{ projectLabel(row) || 'No projects booked' }}
+                </span>
+                <span class="tabular shrink-0 font-medium text-ink-gray-9">
+                  {{ hoursLabel(row) }}
+                </span>
               </span>
-              <span class="tabular shrink-0 font-medium text-ink-gray-9">
-                {{ hoursLabel(row) }}
-              </span>
-            </span>
-          </component>
-        </li>
-      </ul>
+            </component>
+          </li>
+        </ul>
 
-      <p
-        v-if="timesheetNotShown"
-        class="mt-3 text-sm text-ink-gray-5"
-      >
-        {{ timesheetNotShown }} more {{ timesheetNotShown === 1 ? 'person is' : 'people are' }} not
-        shown.
-      </p>
-    </AsyncState>
+        <p
+          v-if="timesheetNotShown"
+          class="mt-3 text-sm text-ink-gray-5"
+        >
+          {{ timesheetNotShown }} more {{ timesheetNotShown === 1 ? 'person is' : 'people are' }} not
+          shown.
+        </p>
+      </AsyncState>
+    </div>
 
     <!-- R3: one report's week, read-only. Tasks by day, hours, the decision
          trail and any open change request -- and no rate, cost or billing
@@ -764,9 +771,17 @@ const quietWeek = computed(() => !noReports.value && !hasLeave.value)
             </span>
           </p>
 
-          <div class="mt-3 overflow-x-auto">
+          <div
+            class="mt-3 overflow-x-auto"
+            tabindex="0"
+            role="region"
+            aria-labelledby="member-week-caption"
+          >
             <table class="w-full min-w-[36rem] text-sm">
-              <caption class="sr-only">
+              <caption
+                id="member-week-caption"
+                class="sr-only"
+              >
                 Hours by day
               </caption>
               <thead>

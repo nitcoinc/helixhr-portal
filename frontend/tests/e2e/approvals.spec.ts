@@ -605,6 +605,34 @@ test('a manager sees My team and no HR lane; timesheets have their own tab', asy
   expect(await bar(/^Leave/)).toBe('2px rgba(0, 0, 0, 0)')
 })
 
+test('the Approvals tabs pick on Enter, not on every arrow, and the panel names its tab', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'manager', 'this is the line-manager capability shape')
+
+  await page.goto('/helixhr/approvals?view=queue')
+  const leave = page.getByRole('tab', { name: /^Leave & attendance/ })
+  await expect(leave).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tabpanel', { name: /^Leave & attendance/ })).toBeVisible()
+  await expect(leave).not.toHaveAttribute('aria-controls', /.+/)
+
+  await leave.focus()
+  const entries = await page.evaluate(() => history.length)
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('tab', { name: /^Timesheets/ })).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(leave).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  expect(await page.evaluate(() => history.length)).toBe(entries)
+  await expect(page).toHaveURL(/view=queue/)
+  await expect(leave).toHaveAttribute('aria-selected', 'true')
+
+  await page.keyboard.press('Enter')
+  await expect(page).not.toHaveURL(/view=queue/)
+  await expect(page.getByRole('tab', { name: /^Timesheets/ })).toHaveAttribute('aria-selected', 'true')
+  expect(await page.evaluate(() => history.length)).toBe(entries + 1)
+})
+
 /** Plan 2026-10-15-002 R6 (AE2): HR Manager's Timesheets tab lists every
  * pending week in the company by approver -- here the oversight fixture's
  * group from `setup_playwright_fixtures`. */
@@ -736,12 +764,21 @@ test('the Requests page gains a To work on tab for a routed worker', async ({ pa
       page.getByTestId('work-filter-chips').getByRole('button', { name: 'Open' }),
     ).toHaveAttribute('aria-pressed', 'true')
 
-    // Keyboard: the tablist switches with the arrow keys.
+    // Keyboard: the arrows move focus, Enter picks. The URL (and the history
+    // behind it) changes on the pick, not on every tab passed.
     await page.goto('/helixhr/requests')
     await page.getByRole('tab', { name: 'My requests' }).focus()
+    const entries = await page.evaluate(() => history.length)
     await page.keyboard.press('ArrowRight')
+    await expect(page.getByRole('tab', { name: /^Team inbox/ })).toBeFocused()
+    await expect(page).not.toHaveURL(/tab=work/)
+    expect(await page.evaluate(() => history.length)).toBe(entries)
+    await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/tab=work/)
+    await expect(page.getByRole('tabpanel', { name: /^Team inbox/ })).toBeVisible()
     await page.keyboard.press('ArrowLeft')
+    await expect(page).toHaveURL(/tab=work/)
+    await page.keyboard.press('Enter')
     await expect(page).not.toHaveURL(/tab=work/)
   } finally {
     await admin.post('/api/method/frappe.client.delete', {
@@ -1146,6 +1183,14 @@ test('keyboard triage is off until turned on, then `a` opens the confirm and app
     await expect(page.locator('#approvals-shortcuts')).toContainText('Approve, after the confirm')
     await page.getByTestId('shortcuts-toggle').click()
     await expect(page.getByTestId('shortcuts-toggle')).toHaveAttribute('aria-checked', 'true')
+
+    // Escape from inside the panel closes it and puts focus back on its button.
+    await page.getByTestId('shortcuts-toggle').focus()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('#approvals-shortcuts')).toHaveCount(0)
+    await expect(page.getByTestId('shortcuts-hint')).toBeFocused()
+    await page.getByTestId('shortcuts-hint').click()
+    await expect(page.locator('#approvals-shortcuts')).toBeVisible()
 
     // On, but focus outside the list: a key is just a key.
     await page.getByRole('heading', { name: 'Approvals', level: 1 }).click()

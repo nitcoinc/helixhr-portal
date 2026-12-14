@@ -80,19 +80,26 @@ function newRequest() {
       :tabs="workTabs"
       :model-value="tab"
       label="Requests views"
+      panel-id="requests-views"
+      manual
       data-testid="requests-tabs"
       @update:model-value="showTab"
     />
 
-    <RequestWorkspace
-      v-if="tab === 'work'"
-      :name="name"
-      @summary="inbox = $event"
-    />
-    <MyRequests
-      v-else
-      ref="mine"
-      :name="name"
-    />
+    <div
+      :role="session.canHandleRequests ? 'tabpanel' : undefined"
+      :aria-labelledby="session.canHandleRequests ? `requests-views-tab-${tab}` : undefined"
+    >
+      <RequestWorkspace
+        v-if="tab === 'work'"
+        :name="name"
+        @summary="inbox = $event"
+      />
+      <MyRequests
+        v-else
+        ref="mine"
+        :name="name"
+      />
+    </div>
   </div>
 </template>

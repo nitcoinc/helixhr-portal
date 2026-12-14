@@ -297,10 +297,15 @@ defineExpose({ setup })
       :tabs="eventTabs"
       :model-value="activeEvent"
       label="Celebration events"
+      panel-id="celebration-events"
       @update:model-value="chooseEvent"
     />
 
-    <div class="surface-card elev-1 p-4">
+    <div
+      class="surface-card elev-1 p-4"
+      role="tabpanel"
+      :aria-labelledby="`celebration-events-tab-${activeEvent}`"
+    >
       <div class="flex items-center justify-between gap-3">
         <div class="min-w-0">
           <p class="truncate font-medium text-ink-gray-9">

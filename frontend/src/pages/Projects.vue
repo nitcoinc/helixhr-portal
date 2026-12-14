@@ -25,6 +25,7 @@ import {
   showCompanyFilter,
   sortProjects,
 } from '@/lib/projects'
+import { ariaSortValue, sortArrow, sortMessage } from '@/lib/sortAria'
 import { useIsDesktop } from '@/lib/useIsDesktop'
 import { useSheetClose } from '@/lib/useSheetClose'
 
@@ -95,6 +96,7 @@ const BILLABLE_OPTIONS = [
 ]
 
 const sort = ref({ key: 'name', order: 'asc' })
+const COLUMN_LABELS = { name: 'Name', status: 'Status', members: 'Members', tasks: 'Open tasks', end: 'End' }
 const SORT_LABELS = {
   name: 'Name',
   status: 'Status',
@@ -103,18 +105,16 @@ const SORT_LABELS = {
   end: 'Latest end date',
 }
 
-function ariaSort(key) {
-  if (sort.value.key !== key) return 'none'
-  return sort.value.order === 'desc' ? 'descending' : 'ascending'
-}
+const sortStatus = ref('')
 
-function sortArrow(key) {
-  return { ascending: '↑', descending: '↓' }[ariaSort(key)] || ''
+function ariaSort(key) {
+  return ariaSortValue(sort.value.key === key, sort.value.order)
 }
 
 function toggleSort(key) {
   const current = sort.value.key === key ? sort.value.order : null
   sort.value = { key, order: current ? (current === 'asc' ? 'desc' : 'asc') : PROJECT_SORTS[key].first }
+  sortStatus.value = sortMessage(COLUMN_LABELS[key], sort.value.order)
 }
 
 function pickSort(key) {
@@ -702,6 +702,13 @@ watch(
           </Button>
         </template>
 
+        <p
+          class="sr-only"
+          role="status"
+        >
+          {{ sortStatus }}
+        </p>
+
         <!-- Desktop: plain table markup with `aria-sort` headers, the
              People.vue / ReportTable pattern (KTD1). -->
         <div
@@ -725,13 +732,15 @@ watch(
                   <button
                     type="button"
                     class="inline-flex min-h-9 cursor-pointer items-center gap-1 uppercase"
+                    aria-description="Sortable"
                     @click="toggleSort('name')"
                   >
                     Name
                     <span
                       aria-hidden="true"
                       class="w-3"
-                    >{{ sortArrow('name') }}</span>
+                      :class="ariaSort('name') ? '' : 'text-ink-gray-5'"
+                    >{{ sortArrow(ariaSort('name')) }}</span>
                   </button>
                 </th>
                 <th
@@ -742,13 +751,15 @@ watch(
                   <button
                     type="button"
                     class="inline-flex min-h-9 cursor-pointer items-center gap-1 uppercase"
+                    aria-description="Sortable"
                     @click="toggleSort('status')"
                   >
                     Status
                     <span
                       aria-hidden="true"
                       class="w-3"
-                    >{{ sortArrow('status') }}</span>
+                      :class="ariaSort('status') ? '' : 'text-ink-gray-5'"
+                    >{{ sortArrow(ariaSort('status')) }}</span>
                   </button>
                 </th>
                 <th
@@ -766,13 +777,15 @@ watch(
                   <button
                     type="button"
                     class="inline-flex min-h-9 cursor-pointer items-center gap-1 uppercase"
+                    aria-description="Sortable"
                     @click="toggleSort('members')"
                   >
                     Members
                     <span
                       aria-hidden="true"
                       class="w-3"
-                    >{{ sortArrow('members') }}</span>
+                      :class="ariaSort('members') ? '' : 'text-ink-gray-5'"
+                    >{{ sortArrow(ariaSort('members')) }}</span>
                   </button>
                 </th>
                 <th
@@ -783,13 +796,15 @@ watch(
                   <button
                     type="button"
                     class="inline-flex min-h-9 cursor-pointer items-center gap-1 uppercase"
+                    aria-description="Sortable"
                     @click="toggleSort('tasks')"
                   >
                     Open tasks
                     <span
                       aria-hidden="true"
                       class="w-3"
-                    >{{ sortArrow('tasks') }}</span>
+                      :class="ariaSort('tasks') ? '' : 'text-ink-gray-5'"
+                    >{{ sortArrow(ariaSort('tasks')) }}</span>
                   </button>
                 </th>
                 <th
@@ -812,13 +827,15 @@ watch(
                   <button
                     type="button"
                     class="inline-flex min-h-9 cursor-pointer items-center gap-1 uppercase"
+                    aria-description="Sortable"
                     @click="toggleSort('end')"
                   >
                     End
                     <span
                       aria-hidden="true"
                       class="w-3"
-                    >{{ sortArrow('end') }}</span>
+                      :class="ariaSort('end') ? '' : 'text-ink-gray-5'"
+                    >{{ sortArrow(ariaSort('end')) }}</span>
                   </button>
                 </th>
               </tr>

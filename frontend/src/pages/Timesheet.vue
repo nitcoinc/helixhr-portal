@@ -638,6 +638,7 @@ const savedLabel = computed(() => {
           variant="field"
           :tabs="dayTabs"
           label="Days this week"
+          panel-id="timesheet-day"
         >
           <template #tab="{ tab: day, selected }">
             <span
@@ -741,7 +742,11 @@ const savedLabel = computed(() => {
         </Button>
       </div>
 
-      <div class="mt-4">
+      <div
+        class="mt-4"
+        :role="isDesktop ? undefined : 'tabpanel'"
+        :aria-labelledby="isDesktop ? undefined : `timesheet-day-tab-${selectedDate}`"
+      >
         <WeekGrid
           :lines="lines"
           :projects="projects.data || []"

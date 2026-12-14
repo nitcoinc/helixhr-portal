@@ -325,7 +325,7 @@ test.describe('Portal Admin', () => {
     await page.reload()
     await page.getByTestId('email-template-celebration-birthday').click()
     await expect(page.getByTestId('celebration-form')).toHaveCount(0)
-    await expect(page.getByRole('tabpanel').or(page.locator('.surface-card')).filter({ hasText: '1 selected' })).toBeVisible()
+    await expect(page.getByRole('tabpanel', { name: /^Birthday/ }).filter({ hasText: '1 selected' })).toBeVisible()
 
     await page.getByTestId('celebration-edit').click()
     await expect(page.getByTestId('celebration-form').getByLabel('Subject')).toHaveValue(subject)

@@ -404,14 +404,13 @@ onUnmounted(() => {
               class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-3 py-1 text-xs font-semibold uppercase tracking-wide text-blue-200 hover:bg-white/10 hover:text-white"
               :aria-expanded="isOpen(group)"
               :aria-controls="`nav-group-${group.id}`"
-              :title="isOpen(group) ? `Hide ${group.label}` : `Show ${group.items.map((item) => item.label).join(', ')}`"
               data-testid="nav-group-toggle"
               @click="toggleGroup(group)"
             >
               <span class="flex items-center gap-2">
                 {{ group.label }}
                 <!-- Visual only: the accessible name stays the group's own
-                     word, and the tooltip already lists what is inside. -->
+                     word, and opening the group lists what is inside. -->
                 <span
                   v-if="!isOpen(group) && groupAttention(group)"
                   aria-hidden="true"

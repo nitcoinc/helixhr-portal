@@ -1043,7 +1043,7 @@ async function exportCsv(page: Page) {
   await page.goto(LEDGER_URL)
   await expect(page.getByRole('heading', { name: 'Leave ledger', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Export', exact: true }).click()
-  await page.getByRole('menuitem', { name: /CSV/ }).click()
+  await page.getByRole('button', { name: /CSV/ }).click()
 }
 
 async function coarsePhone(browser: Browser) {

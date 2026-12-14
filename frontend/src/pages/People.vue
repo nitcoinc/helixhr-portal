@@ -16,6 +16,7 @@ import { FALLBACK_ERROR, toPlainMessage } from '@/lib/errorMap'
 import { notify } from '@/lib/notify'
 import { employeeNumberAddsNothing, fieldOptions, filterByField, sortRows } from '@/lib/lists'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
+import { ariaSortValue, sortArrow, sortMessage } from '@/lib/sortAria'
 import { useIsDesktop } from '@/lib/useIsDesktop'
 import { useSheetClose } from '@/lib/useSheetClose'
 import { session } from '@/lib/session'
@@ -97,19 +98,18 @@ watch(departmentOptions, (options) => {
 const FIRST_ORDER = { employee_name: 'asc', department: 'asc', date_of_joining: 'desc' }
 const sort = ref({ field: 'employee_name', order: 'asc' })
 
-function ariaSort(field) {
-  if (sort.value.field !== field) return 'none'
-  return sort.value.order === 'desc' ? 'descending' : 'ascending'
-}
+const SORT_LABELS = { employee_name: 'Name', department: 'Department', date_of_joining: 'Joined' }
+const sortStatus = ref('')
 
-function sortArrow(field) {
-  return { ascending: '↑', descending: '↓' }[ariaSort(field)] || ''
+function ariaSort(field) {
+  return ariaSortValue(sort.value.field === field, sort.value.order)
 }
 
 function toggleSort(field) {
   const current = sort.value.field === field ? sort.value.order : null
   const order = current ? (current === 'asc' ? 'desc' : 'asc') : FIRST_ORDER[field]
   sort.value = { field, order }
+  sortStatus.value = sortMessage(SORT_LABELS[field], order)
 }
 
 const shown = computed(() =>
@@ -1406,6 +1406,13 @@ function applyLeaving() {
           </template>
         </p>
 
+        <p
+          class="sr-only"
+          role="status"
+        >
+          {{ sortStatus }}
+        </p>
+
         <!-- Desktop: a compact table in plain markup, sortable headers with
              `aria-sort` the way ReportTable does it (KTD1). The name is the
              same button the phone card is, so a row opens exactly as before. -->
@@ -1430,13 +1437,15 @@ function applyLeaving() {
                   <button
                     type="button"
                     class="inline-flex min-h-9 cursor-pointer items-center gap-1 uppercase"
+                    aria-description="Sortable"
                     @click="toggleSort('employee_name')"
                   >
                     Name
                     <span
                       aria-hidden="true"
                       class="w-3"
-                    >{{ sortArrow('employee_name') }}</span>
+                      :class="ariaSort('employee_name') ? '' : 'text-ink-gray-5'"
+                    >{{ sortArrow(ariaSort('employee_name')) }}</span>
                   </button>
                 </th>
                 <th
@@ -1453,13 +1462,15 @@ function applyLeaving() {
                   <button
                     type="button"
                     class="inline-flex min-h-9 cursor-pointer items-center gap-1 uppercase"
+                    aria-description="Sortable"
                     @click="toggleSort('department')"
                   >
                     Department
                     <span
                       aria-hidden="true"
                       class="w-3"
-                    >{{ sortArrow('department') }}</span>
+                      :class="ariaSort('department') ? '' : 'text-ink-gray-5'"
+                    >{{ sortArrow(ariaSort('department')) }}</span>
                   </button>
                 </th>
                 <th
@@ -1477,13 +1488,15 @@ function applyLeaving() {
                   <button
                     type="button"
                     class="inline-flex min-h-9 cursor-pointer items-center gap-1 uppercase"
+                    aria-description="Sortable"
                     @click="toggleSort('date_of_joining')"
                   >
                     Joined
                     <span
                       aria-hidden="true"
                       class="w-3"
-                    >{{ sortArrow('date_of_joining') }}</span>
+                      :class="ariaSort('date_of_joining') ? '' : 'text-ink-gray-5'"
+                    >{{ sortArrow(ariaSort('date_of_joining')) }}</span>
                   </button>
                 </th>
               </tr>

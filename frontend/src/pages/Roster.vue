@@ -157,6 +157,13 @@ function offLabel(day, row) {
   return offDay(row, day.date) ? 'Weekly off' : ''
 }
 
+/** The word a grid cell shows for an off day. A free day with no shift already
+ * reads "Off" in the cell, so "Weekly off" there would only repeat it. */
+function gridOffWord(day, row, cell) {
+  const word = offLabel(day, row)
+  return word === 'Weekly off' && !cell.shift_type ? '' : word
+}
+
 /** HR-21: the phone card's one badge, after the day name -- Weekend, or
  * Holiday when it is a holiday for everyone on the card. A holiday only some
  * people have stays on their own line (`rowOffLabel`). */
@@ -685,6 +692,14 @@ const scopeLine = computed(() => {
           withdraw it.
         </p>
       </template>
+      <p
+        v-else-if="pendingNames.length"
+        class="mb-3 text-sm text-ink-gray-7"
+        data-testid="roster-pending-note"
+      >
+        A manager has asked to change shifts for {{ pendingNames.join(', ') }}. It is waiting in
+        Approvals.
+      </p>
 
       <!-- Desktop: the week across. Scrolls inside its own container, never
            the page. Table roles so a screen reader can move by row and
@@ -752,7 +767,6 @@ const scopeLine = computed(() => {
                     v-if="row.pending_request"
                     class="mt-0.5 inline-block rounded-full bg-surface-amber-1 px-2 py-0.5 text-xs font-medium text-ink-amber-3"
                     data-testid="roster-pending-pill"
-                    :title="mode === 'team' ? 'Waiting for HR. Nothing new can be proposed until HR decides.' : 'A manager has asked to change these shifts. It is waiting in Approvals.'"
                   >Change pending</span>
                 </span>
               </div>
@@ -804,6 +818,12 @@ const scopeLine = computed(() => {
                     class="text-xs text-ink-gray-5"
                     aria-hidden="true"
                   >—</span>
+                  <!-- The tint alone says nothing to someone who can't see it. -->
+                  <span
+                    v-if="gridOffWord(days[index] || {}, row, cell)"
+                    class="truncate text-xs font-medium text-ink-gray-7"
+                    data-testid="roster-off-word"
+                  >{{ gridOffWord(days[index] || {}, row, cell) }}</span>
                   <span
                     v-if="leaveLabel(row, cell.date)"
                     class="truncate rounded bg-surface-green-2 px-1.5 text-xs font-medium text-ink-green-3"

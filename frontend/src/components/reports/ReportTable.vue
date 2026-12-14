@@ -2,6 +2,8 @@
 import { computed, ref, useId, watch } from 'vue'
 import { formatDate } from '@/lib/dates'
 import { roundHours } from '@/lib/hours'
+import { ariaSortValue, sortArrow } from '@/lib/sortAria'
+import { useDismissable } from '@/lib/useDismissable'
 
 // Plan 2026-10-04-001 U4: one table for every catalog report. A real
 // <table> with a caption; sort buttons inside each header with `aria-sort`;
@@ -39,6 +41,9 @@ const DATES = new Set(['Date', 'Datetime'])
 const id = useId()
 const page = ref(0)
 const columnsOpen = ref(false)
+const columnsTrigger = ref(null)
+const columnsPanel = ref(null)
+useDismissable(columnsOpen, { trigger: columnsTrigger, panel: columnsPanel })
 
 const available = computed(() => props.columns.filter((column) => !column?.hidden))
 const visible = computed(() => available.value.filter((column) => !props.hidden.includes(column.fieldname)))
@@ -85,8 +90,7 @@ function cell(row, column) {
 }
 
 function ariaSort(column) {
-  if (props.sort?.field !== column.fieldname) return 'none'
-  return props.sort.order === 'desc' ? 'descending' : 'ascending'
+  return ariaSortValue(props.sort?.field === column.fieldname, props.sort?.order)
 }
 
 function toggleSort(column) {
@@ -130,6 +134,7 @@ function subtotalLabel(row) {
 
       <div class="relative">
         <button
+          ref="columnsTrigger"
           type="button"
           class="inline-flex min-h-11 cursor-pointer items-center rounded-md border border-outline-gray-2 px-3 text-sm text-ink-gray-8 sm:min-h-9"
           :aria-expanded="columnsOpen ? 'true' : 'false'"
@@ -141,6 +146,7 @@ function subtotalLabel(row) {
         <fieldset
           v-show="columnsOpen"
           :id="`${id}-columns`"
+          ref="columnsPanel"
           class="surface-card elev-2 absolute right-0 z-20 mt-1 max-h-80 w-64 overflow-y-auto p-3"
         >
           <legend class="sr-only">
@@ -175,9 +181,17 @@ function subtotalLabel(row) {
       >
         Tasks by day ({{ grid.field === 'billing_hours' ? 'billable hours' : 'hours' }})
       </h3>
-      <div class="surface-card elev-1 overflow-x-auto">
+      <div
+        class="surface-card elev-1 overflow-x-auto"
+        tabindex="0"
+        role="region"
+        :aria-labelledby="`${id}-grid-caption`"
+      >
         <table class="border-separate border-spacing-0 text-xs">
-          <caption class="sr-only">
+          <caption
+            :id="`${id}-grid-caption`"
+            class="sr-only"
+          >
             {{ caption }}: hours per task per day
           </caption>
           <thead>
@@ -295,9 +309,17 @@ function subtotalLabel(row) {
     <!-- Scrolls inside its own box (phone width included), so the sticky
          header and total row stay in view; scroll-padding keeps a focused
          row from hiding under either. -->
-    <div class="surface-card elev-1 max-h-[70svh] scroll-py-12 overflow-auto">
+    <div
+      class="surface-card elev-1 max-h-[70svh] scroll-py-12 overflow-auto"
+      tabindex="0"
+      role="region"
+      :aria-labelledby="`${id}-caption`"
+    >
       <table class="w-full min-w-[40rem] border-separate border-spacing-0 text-sm">
-        <caption class="sr-only">
+        <caption
+          :id="`${id}-caption`"
+          class="sr-only"
+        >
           {{ caption }}
         </caption>
         <thead>
@@ -314,13 +336,15 @@ function subtotalLabel(row) {
                 type="button"
                 class="inline-flex min-h-9 cursor-pointer items-center gap-1 uppercase"
                 :class="isNumeric(column) ? 'flex-row-reverse' : ''"
+                aria-description="Sortable"
                 @click="toggleSort(column)"
               >
                 {{ column.label || column.fieldname }}
                 <span
                   aria-hidden="true"
                   class="w-3"
-                >{{ ariaSort(column) === 'ascending' ? '↑' : ariaSort(column) === 'descending' ? '↓' : '' }}</span>
+                  :class="ariaSort(column) ? '' : 'text-ink-gray-5'"
+                >{{ sortArrow(ariaSort(column)) }}</span>
               </button>
             </th>
           </tr>

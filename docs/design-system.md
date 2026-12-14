@@ -305,12 +305,28 @@ component, and a page that needs one of these uses it rather than restyling a co
   is a `border-heading` underline with heading ink — never signal yellow, which is illegal on
   paper. Overflow scrolls on one line with an edge fade, the selected tab scrolled into view;
   it never wraps or clips (HR-09, AI-14). **A bar with one tab renders nothing**: one tab is not
-  a choice (AI-09). `variant="field"` is the week's day picker on the deep field.
+  a choice (AI-09). `variant="field"` is the week's day picker on the deep field. The content a
+  tab bar switches sits in a `role="tabpanel"` named by `aria-labelledby="<panel-id>-tab-<key>"`
+  (the bar's `panel-id` prop builds the tab ids; there is no `aria-controls`). `manual` makes the
+  arrows move focus only and Enter or Space select; Approvals and Requests use it because a pick
+  changes the URL and fetches.
 - **`SegmentedChips.vue`** — the one filter-chip row: toggle buttons with `aria-pressed` inside a
-  named `role="group"`, 44px at every pointer, one line that scrolls sideways on a phone. Counts
+  named `role="group"`, 44px at every pointer, one line that scrolls sideways on a phone with the
+  same edge fade as `TabBar` (`lib/edgeFade.js`). Counts
   render as a muted `.tabular` figure and are part of the accessible name ("Unread (4)"). An "only
   X" filter is an `All` / `X only` pair, never a lone toggle. View switchers (Roster's modes) use
   the same chips — there is no second switcher style (MH-15, HR-17).
+- **Popovers and menus** — a hand-rolled popover (Saved views, Columns, Approvals shortcuts, My
+  exports) is a disclosure: a trigger with `aria-expanded` and a panel of ordinary controls, no
+  `role="menu"`/`menuitem`. `lib/useDismissable.js` gives all of them one dismissal: an outside
+  click, Escape (returning focus to the trigger when it was inside) and focus moving elsewhere
+  close it. Keep the panel directly after its trigger in the DOM, so Tab walks into it. Why a
+  control is disabled is visible text beside it, never a `title`.
+- **Sortable headers** — `aria-sort` only on the sorted column (never `none`), `aria-description=
+  "Sortable"` on each sort button, a neutral `↕` on the others, and one `role="status"` message per
+  sort that is already in the page (`lib/sortAria.js`). A wrapper that scrolls a table is
+  `tabindex="0" role="region"` named by the table's caption, so Safari can scroll it from the
+  keyboard.
 - **Radio chips** — an exclusive choice among a few (leave type, request category) is
   `<input type="radio" class="sr-only">` inside a styled `<label>` (`has-[:checked]` for the
   selected look, `has-[:focus-visible]` for the ring), in a `role="radiogroup"` with

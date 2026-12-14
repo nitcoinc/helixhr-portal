@@ -66,6 +66,34 @@ test.describe('employee', () => {
     await expect(page.locator('[data-testid="roster-row"]')).toHaveCount(1)
   })
 
+  test('a holiday and a weekend say so in words, and a pending change is explained inline', async ({ page }) => {
+    const response = await page.request.get('/api/method/helixhr.api.get_roster_week')
+    const real = (await response.json()).message
+    const weekday = real.days.findIndex((day: { is_weekend: boolean }) => !day.is_weekend)
+    const weekend = real.days.findIndex((day: { is_weekend: boolean }) => day.is_weekend)
+    const seeded = {
+      ...real,
+      rows: real.rows.map((r: { holidays: string[]; cells: { date: string }[] }) => ({
+        ...r,
+        holidays: [...r.holidays, r.cells[weekday].date],
+        pending_request: true,
+      })),
+    }
+    await page.route('**/api/method/helixhr.api.get_roster_week*', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: seeded }) }),
+    )
+    await openRoster(page)
+    const cells = page.locator('[data-testid="roster-row"] [data-testid="roster-cell"]')
+    await expect(cells.nth(weekday)).toContainText('Holiday')
+    await expect(cells.nth(weekend)).toContainText('Weekend')
+    // The words are in the cell, not only in its tint or its accessible name.
+    await expect(cells.nth(weekday).getByTestId('roster-off-word')).toBeVisible()
+
+    // Hover is not the only way to learn what "Change pending" means.
+    await expect(page.getByTestId('roster-pending-pill')).not.toHaveAttribute('title', /.+/)
+    await expect(page.getByTestId('roster-pending-note')).toContainText('waiting in Approvals')
+  })
+
   test('an empty week says so in a sentence, and no rows is an empty state', async ({ page }) => {
     const response = await page.request.get('/api/method/helixhr.api.get_roster_week')
     const real = (await response.json()).message

@@ -133,9 +133,13 @@ test.describe('hr', () => {
     // Plan 2026-10-05-001 U7: focus browses; there is no minimum length.
     await picker.focus()
     const list = page.getByRole('listbox', { name: 'Employee' })
-    await expect(list.getByText('Showing active only — type to search completed')).toBeVisible()
+    // The status line lives beside the listbox, so a screen reader hears it
+    // change and the listbox holds options only.
+    const status = page.getByRole('status').filter({ hasText: /active only|No matches/ })
+    await expect(status).toHaveText('Showing active only — type to search completed')
     await picker.fill('zzzz-no-such-person')
-    await expect(list.getByText('No matches')).toBeVisible()
+    await expect(status).toHaveText('No matches')
+    await expect(list).toBeHidden()
     await picker.fill(COLLEAGUE_NAME)
     await page.getByRole('option', { name: new RegExp(COLLEAGUE_NAME) }).first().click()
     await page.getByRole('button', { name: 'Run report' }).click()
@@ -261,7 +265,7 @@ test.describe('hr', () => {
     await page.getByRole('button', { name: 'Export', exact: true }).click()
     const [download] = await Promise.all([
       page.waitForEvent('download'),
-      page.getByRole('menuitem', { name: /PDF/ }).click(),
+      page.getByRole('button', { name: /PDF/ }).click(),
     ])
     expect(download.suggestedFilename()).toMatch(/^helixhr_project_timesheet_2016-03_\d{8}T\d{4}\.pdf$/)
   })
@@ -311,6 +315,102 @@ test.describe('hr', () => {
     await page.getByRole('link', { name: /All reports/ }).click()
     await expect(page.getByRole('heading', { name: 'Leave', exact: true })).toBeVisible()
     await expect(page.getByTestId('report-recent')).toHaveCount(0)
+  })
+
+  test('the Columns panel closes on an outside click and on Escape, and Escape returns focus', async ({ page }) => {
+    await page.goto(LEDGER_URL)
+    await expect(page.locator('table').getByRole('cell', { name: 'Casual Leave' }).first()).toBeVisible()
+    const trigger = page.getByRole('button', { name: /^Columns/ })
+    const panel = page.getByRole('group', { name: 'Visible columns' })
+
+    await trigger.click()
+    await expect(panel).toBeVisible()
+    await page.getByRole('heading', { name: 'Leave ledger', exact: true }).click()
+    await expect(panel).toBeHidden()
+
+    await trigger.click()
+    await panel.getByRole('checkbox').first().focus()
+    await page.keyboard.press('Escape')
+    await expect(panel).toBeHidden()
+    await expect(trigger).toBeFocused()
+
+    // Tab out of the open panel leaves nothing behind.
+    await trigger.click()
+    await expect(panel).toBeVisible()
+    await page.getByLabel('From', { exact: true }).focus()
+    await expect(panel).toBeHidden()
+  })
+
+  test('Saved views closes on Escape and returns focus to its button', async ({ page }) => {
+    await page.goto(LEDGER_URL)
+    const trigger = page.getByRole('button', { name: /^Saved views/ })
+    await trigger.click()
+    const field = page.getByLabel('Save the current filters as')
+    await expect(field).toBeVisible()
+    await field.focus()
+    await page.keyboard.press('Escape')
+    await expect(field).toBeHidden()
+    await expect(trigger).toBeFocused()
+  })
+
+  test('sorting leaves one aria-sort, marks the others sortable, and says what it did', async ({ page }) => {
+    await page.goto(LEDGER_URL)
+    const table = page.locator('table')
+    await expect(table.getByRole('cell', { name: 'Casual Leave' }).first()).toBeVisible()
+    await expect(table.locator('th[aria-sort]')).toHaveCount(0)
+    await expect(table.locator('th button[aria-description="Sortable"]').first()).toBeVisible()
+
+    await table.getByRole('button', { name: /Leaves/ }).click()
+    await expect(table.locator('th[aria-sort]')).toHaveCount(1)
+    await expect(table.getByRole('columnheader', { name: /Leaves/ })).toHaveAttribute('aria-sort', 'descending')
+    await expect(page.getByRole('status').filter({ hasText: /^Sorted by Leaves, descending$/ })).toHaveCount(1)
+  })
+
+  test('the entity picker keeps the highlighted option in view and keeps its status outside the list', async ({
+    page,
+  }) => {
+    const options = Array.from({ length: 15 }, (_, index) => ({
+      value: `HR-EMP-9${String(index).padStart(4, '0')}`,
+      label: `Person ${index + 1}`,
+      description: 'Engineering',
+    }))
+    await page.route('**/api/method/helixhr.api.search_report_options*', (route) =>
+      route.fulfill({ json: { message: options } }),
+    )
+    await page.goto(LEDGER_URL)
+    await expect(page.locator('table')).toBeVisible()
+
+    const picker = page.getByRole('combobox', { name: 'Employee' })
+    await picker.focus()
+    const list = page.getByRole('listbox', { name: 'Employee' })
+    await expect(list.getByRole('option')).toHaveCount(15)
+    // Everything inside the listbox is an option; the status line is not.
+    await expect(list.locator(':scope > :not([role="option"])')).toHaveCount(0)
+    await expect(page.getByRole('status').filter({ hasText: 'Showing active only' })).toBeVisible()
+
+    for (let press = 0; press < 10; press += 1) await page.keyboard.press('ArrowDown')
+    const active = list.getByRole('option').nth(9)
+    await expect(picker).toHaveAttribute('aria-activedescendant', (await active.getAttribute('id')) as string)
+    const box = await list.boundingBox()
+    const target = await active.boundingBox()
+    expect(target!.y).toBeGreaterThanOrEqual(box!.y - 1)
+    expect(target!.y + target!.height).toBeLessThanOrEqual(box!.y + box!.height + 1)
+  })
+
+  test('the report body is a named, keyboard-scrollable region', async ({ page }) => {
+    // A short window makes the 70svh scroller shorter than its rows.
+    await page.setViewportSize({ width: 1280, height: 320 })
+    await page.goto(LEDGER_URL)
+    await expect(page.locator('table').getByRole('cell', { name: 'Casual Leave' }).first()).toBeVisible()
+    const region = page.getByRole('region', { name: /Leave ledger/ })
+    await expect(region).toHaveAttribute('tabindex', '0')
+    const scrollable = await region.evaluate((el) => el.scrollHeight > el.clientHeight)
+    test.skip(!scrollable, 'the fixture ledger is too short to scroll in this window')
+
+    await region.focus()
+    await expect(region).toBeFocused()
+    await page.keyboard.press('PageDown')
+    await expect.poll(() => region.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
   })
 
   test('the table scrolls inside itself at phone width; filters fold away', async ({ page }) => {
@@ -398,6 +498,57 @@ test.describe('export', () => {
     test.skip(testInfo.project.name !== 'hr', 'HR Manager exports; tiers are below')
   })
 
+  test('Export is a disclosure: Escape and a chosen format return focus to its button', async ({ page }) => {
+    await page.goto(LEDGER_URL)
+    await expect(page.locator('table').getByRole('cell', { name: 'Casual Leave' }).first()).toBeVisible()
+    const trigger = page.getByRole('button', { name: 'Export', exact: true })
+    const csv = page.getByRole('button', { name: /CSV/ })
+
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await trigger.focus()
+    await page.keyboard.press('Enter')
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expect(page.getByRole('menuitem')).toHaveCount(0)
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    await expect(csv).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(csv).toBeHidden()
+    await expect(trigger).toBeFocused()
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+
+    // Tabbing past the last format closes it too.
+    await page.keyboard.press('Enter')
+    await expect(csv).toBeVisible()
+    for (let press = 0; press < 4; press += 1) await page.keyboard.press('Tab')
+    await expect(csv).toBeHidden()
+
+    // Choosing a format hands focus back as well.
+    await trigger.click()
+    const [download] = await Promise.all([page.waitForEvent('download'), csv.click()])
+    expect(download.suggestedFilename()).toMatch(/\.csv$/)
+    await expect(trigger).toBeFocused()
+  })
+
+  test('My exports closes on Escape and returns focus to its toggle', async ({ page }) => {
+    await page.route('**/api/method/helixhr.api.list_my_exports*', (route) =>
+      route.fulfill({ json: { message: [] } }),
+    )
+    await page.goto(LEDGER_URL)
+    const toggle = page.getByTestId('my-exports-toggle')
+    await toggle.click()
+    const panel = page.getByTestId('my-exports')
+    await expect(panel).toBeVisible()
+    await toggle.focus()
+    await page.keyboard.press('Escape')
+    await expect(panel).toBeHidden()
+    await expect(toggle).toBeFocused()
+    await toggle.click()
+    await page.getByRole('heading', { name: 'Leave ledger', exact: true }).click()
+    await expect(panel).toBeHidden()
+  })
+
   test('CSV export downloads a named file and lands in the export log', async ({ page, baseURL }) => {
     await page.goto(LEDGER_URL)
     await expect(page.locator('table').getByRole('cell', { name: 'Casual Leave' }).first()).toBeVisible()
@@ -405,7 +556,7 @@ test.describe('export', () => {
     await page.getByRole('button', { name: 'Export', exact: true }).click()
     const [download] = await Promise.all([
       page.waitForEvent('download'),
-      page.getByRole('menuitem', { name: /CSV/ }).click(),
+      page.getByRole('button', { name: /CSV/ }).click(),
     ])
     expect(download.suggestedFilename()).toMatch(/^helixhr_leave_ledger_2000-01-01_2100-01-01_\d{8}T\d{4}\.csv$/)
 
@@ -464,10 +615,14 @@ test.describe('report tiers', () => {
     await restore({ hr_user_run: 1, hr_user_export: 0 })
     try {
       await signInAs(page, baseURL, HR_USER)
+      await page.setViewportSize({ width: 390, height: 844 })
       await page.goto('/helixhr/reports/leave_ledger')
       const exportButton = page.getByRole('button', { name: 'Export', exact: true })
       await expect(exportButton).toBeDisabled()
       await expect(exportButton).toHaveAccessibleDescription(/not export it/)
+      // A disabled button takes no hover and no focus, so the reason is text.
+      await expect(page.getByText(/run this report, not export it/)).toBeVisible()
+      await page.setViewportSize({ width: 1280, height: 720 })
 
       await signInAs(page, baseURL, PORTAL_ADMIN_ALL)
       await page.goto('/helixhr/settings/report-access')

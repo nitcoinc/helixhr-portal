@@ -126,12 +126,16 @@ test.describe('hr', () => {
     const joined = table.getByRole('columnheader', { name: 'Joined', exact: true })
     // The server sends rows by name, so that is the starting sort.
     await expect(name).toHaveAttribute('aria-sort', 'ascending')
-    await expect(joined).toHaveAttribute('aria-sort', 'none')
+    // aria-sort sits on the sorted column only; the others say they can be sorted.
+    await expect(joined).not.toHaveAttribute('aria-sort', /.+/)
+    await expect(table.locator('th[aria-sort]')).toHaveCount(1)
+    await expect(joined.getByRole('button')).toHaveAttribute('aria-description', 'Sortable')
 
     const names = () => table.getByTestId('people-name').allTextContents()
     const ascending = await names()
     await name.getByRole('button').click()
     await expect(name).toHaveAttribute('aria-sort', 'descending')
+    await expect(page.getByRole('status').filter({ hasText: /^Sorted by Name, descending$/ })).toHaveCount(1)
     // Equal names read the same, so the reversed text is exact even with ties.
     expect(await names()).toEqual([...ascending].reverse())
 
@@ -142,7 +146,8 @@ test.describe('hr', () => {
       )).filter(Boolean)
     await joined.getByRole('button').click()
     await expect(joined).toHaveAttribute('aria-sort', 'descending')
-    await expect(name).toHaveAttribute('aria-sort', 'none')
+    await expect(table.locator('th[aria-sort]')).toHaveCount(1)
+    await expect(page.getByRole('status').filter({ hasText: /^Sorted by Joined, descending$/ })).toHaveCount(1)
     const newestFirst = await dates()
     expect(newestFirst.length).toBeGreaterThan(1)
     expect(newestFirst).toEqual([...newestFirst].sort().reverse())
@@ -180,6 +185,21 @@ test.describe('hr', () => {
       await expect(page.getByTestId('people-row')).toHaveCount(everyone)
     })
   }
+
+  test('the department chips fade at an edge with more beyond it', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 })
+    await page.goto('/helixhr/people')
+    const chips = page.getByRole('group', { name: 'Filter people by department' })
+    await expect(chips.getByRole('button').first()).toBeVisible()
+    const overflows = await chips.evaluate((el) => el.scrollWidth > el.clientWidth)
+    test.skip(!overflows, 'the fixture directory has too few departments to overflow')
+
+    // More chips beyond the right edge: it fades, the left edge does not.
+    await expect(chips).toHaveCSS('mask-image', /^linear-gradient\(to right, rgb\(0, 0, 0\),.*rgba\(0, 0, 0, 0\)\)$/)
+    // Scrolled to the end, the fade moves to the left edge.
+    await chips.evaluate((el) => el.scrollTo({ left: el.scrollWidth }))
+    await expect(chips).toHaveCSS('mask-image', /^linear-gradient\(to right, rgba\(0, 0, 0, 0\),.*rgb\(0, 0, 0\)\)$/)
+  })
 
   // Plan 2026-10-22-001 U4 (R1, R4, R7). The dev site has no Microsoft
   // sign-in, so the welcome email is held. A per-run name keeps a re-run
