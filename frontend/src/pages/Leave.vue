@@ -311,7 +311,7 @@ async function doWithdraw() {
           :key="entry.leave_type"
           class="min-w-0 lg:flex-1 lg:px-4 lg:first:pl-0 lg:last:pr-0"
         >
-          <p class="flex items-baseline justify-between gap-3 text-sm">
+          <p class="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
             <span class="truncate text-white">{{ entry.leave_type }}</span>
             <span class="shrink-0 text-blue-200">
               <span class="tabular font-heading text-base font-bold text-white">

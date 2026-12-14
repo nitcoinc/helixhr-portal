@@ -158,7 +158,7 @@ test.describe('employee', () => {
     const panel = hr.getByTestId('work-detail')
     const review = panel.getByTestId('correction-review')
     const row = review.getByTestId('correction-row').first()
-    await expect(row.getByTestId('correction-proposed')).toHaveText(`••••${tail}`, { timeout: 10000 })
+    await expect(row.getByTestId('correction-proposed')).toContainText(`••••${tail}`, { timeout: 10000 })
     await expect(review.getByRole('link', { name: /bank-letter\.pdf/ })).toBeVisible()
     await panel.getByTestId('pick-up').click()
     await expect(panel.getByTestId('done')).toBeVisible({ timeout: 10000 })

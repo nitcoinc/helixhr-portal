@@ -902,15 +902,15 @@ const scopeLine = computed(() => {
                 </span>
                 <span
                   v-if="rowOffLabel(day, row)"
-                  class="shrink-0 rounded-full bg-surface-gray-2 px-2 py-0.5 text-xs font-medium text-ink-gray-7"
+                  class="max-w-full rounded-full bg-surface-gray-2 px-2 py-0.5 text-xs font-medium text-ink-gray-7"
                 >{{ rowOffLabel(day, row) }}</span>
                 <span
                   v-if="leaveLabel(row, day.date)"
-                  class="shrink-0 rounded-full bg-surface-green-2 px-2 py-0.5 text-xs font-medium text-ink-green-3"
+                  class="max-w-full rounded-full bg-surface-green-2 px-2 py-0.5 text-xs font-medium text-ink-green-3"
                 >{{ leaveLabel(row, day.date) }}</span>
                 <span
                   v-if="row.pending_request"
-                  class="shrink-0 rounded-full bg-surface-amber-1 px-2 py-0.5 text-xs font-medium text-ink-amber-3"
+                  class="max-w-full rounded-full bg-surface-amber-1 px-2 py-0.5 text-xs font-medium text-ink-amber-3"
                 >Change pending</span>
                 <button
                   v-if="canEdit"

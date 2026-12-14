@@ -1527,7 +1527,7 @@ function onQueueKey(event) {
                          checkboxes, and it always goes through the confirm. -->
                           <Button
                             v-if="section.key === 'normal' && approveAllLabel(laneBatch(lane.key))"
-                            class="ml-auto"
+                            class="ml-auto h-auto min-h-7 max-w-full py-1 [&_span]:!overflow-visible [&_span]:!whitespace-normal"
                             variant="subtle"
                             theme="green"
                             data-testid="approve-all"
@@ -1643,7 +1643,7 @@ function onQueueKey(event) {
 
                                 <button
                                   type="button"
-                                  class="flex w-full min-w-0 cursor-pointer items-center gap-3 p-3 text-left"
+                                  class="flex w-full min-w-0 cursor-pointer flex-wrap items-center gap-3 p-3 text-left"
                                   data-row-toggle
                                   :aria-expanded="row.name === name"
                                   @click="row.name === name ? closeDetail() : open(row)"
@@ -1655,8 +1655,8 @@ function onQueueKey(event) {
                                     :size="40"
                                   />
 
-                                  <span class="min-w-0 flex-1">
-                                    <span class="flex min-w-0 items-center gap-2">
+                                  <span class="min-w-0 flex-1 basis-40">
+                                    <span class="flex min-w-0 flex-wrap items-center gap-x-2">
                                       <KindTag :row="row" />
                                       <span class="min-w-0 truncate font-medium text-ink-gray-9">
                                         {{ row.employee_name }}

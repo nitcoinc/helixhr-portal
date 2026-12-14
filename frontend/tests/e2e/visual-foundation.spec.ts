@@ -436,6 +436,8 @@ test.describe('employee', () => {
     ]) {
       await page.goto(route)
       await page.waitForLoadState('networkidle')
+      // A page still showing its loading skeleton is not the page to measure.
+      await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
       expect(await horizontalOverflow(page), `${route} at 200% text`).toBe(0)
     }
   })
@@ -924,6 +926,8 @@ test.describe('manager', () => {
     for (const route of MANAGER_ROUTES) {
       await page.goto(route)
       await page.waitForLoadState('networkidle')
+      // A page still showing its loading skeleton is not the page to measure.
+      await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
       expect(await horizontalOverflow(page), `${route} at 200% text`).toBe(0)
     }
   })
