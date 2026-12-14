@@ -2193,9 +2193,7 @@ class TestLeaveTodayDigests(IntegrationTestCase):
 				reminders.send_leave_today_digests()
 			return sorted({c[2]["company"] for c in send.calls if c[1][0] == self.HR_ALL})
 
-		# 00:10 IST on Nov 1 is 13:40 CDT on Oct 31: both companies are new today.
 		self.assertEqual(tick_at(datetime(2026, 10, 31, 18, 40, tzinfo=UTC)), [self.CO_A, self.CO_B])
-		# 00:10 CDT on Nov 1 (the clocks go back at 02:00): only Chicago has a new day.
 		self.assertEqual(tick_at(datetime(2026, 11, 1, 5, 10, tzinfo=UTC)), [self.CO_B])
 
 

@@ -175,6 +175,7 @@ from helixhr.utils import (
 	company_today,
 	email_theme,
 	employee_in_admin_scope,
+	event_is_enabled,
 	event_variables,
 	get_manager_user,
 	get_week_bounds,
@@ -10801,7 +10802,7 @@ def get_notification_setup():
 		locked = bool(event.get("locked"))
 		row = saved.get(key)
 		custom_wording = bool(row and has_custom_wording(row))
-		if not locked and not (row.is_enabled if row else event.get("default_enabled", True)):
+		if not locked and not event_is_enabled(event, row):
 			state = "Off"
 		else:
 			state = "Custom" if custom_wording else "Default"
@@ -10909,12 +10910,12 @@ def reset_message_template(template_key):
 	-- the next save recreates the row under the same name."""
 	_assert_can_edit_email_templates()
 	rate_limit_per_user("reset_message_template")
-	_message_event(template_key)
+	event = _message_event(template_key)
 	if frappe.db.exists("HelixHR Message Template", template_key):
 		row = frappe.db.get_value(
 			"HelixHR Message Template", template_key, ["hide_logo", "is_enabled"], as_dict=True
 		)
-		default_on = NOTIFICATION_EVENTS[template_key].get("default_enabled", True)
+		default_on = event_is_enabled(event, None)
 		if row.hide_logo or (not default_on and row.is_enabled):
 			# The logo opt-out is not wording: keep it on a wording-less row.
 			# So is an email HR switched on that is off by default, or Reset
@@ -16411,12 +16412,11 @@ def _team_time_logs(timesheet_names):
 	return day_hours, split
 
 
-def _name_the_split(split):
-	"""Add `project_name` to every entry of `_team_time_logs`' project split,
-	in one query for the whole page. The id stands in for a project with no
-	name, so the screen always has something to show."""
-	projects = {entry["project"] for entries in split.values() for entry in entries}
-	names = _project_and_task_names([(project, None) for project in projects])["projects"]
+def _name_the_split(split, project_names=None):
+	names = project_names
+	if names is None:
+		projects = {entry["project"] for entries in split.values() for entry in entries}
+		names = _project_and_task_names([(project, None) for project in projects])["projects"]
 	for entries in split.values():
 		for entry in entries:
 			entry["project_name"] = names.get(entry["project"]) or entry["project"]
@@ -16489,8 +16489,8 @@ def get_team_member_week(employee, week_start):
 
 	doc = frappe.get_doc("Timesheet", current.name)
 	day_hours, project_split = _team_time_logs([current.name])
-	_name_the_split(project_split)
 	names = _project_and_task_names([(row.project, row.task) for row in doc.time_logs])
+	_name_the_split(project_split, names["projects"])
 	change = _open_week_change(current.name, fields=("name", "status", "comment", "creation"))
 
 	response["timesheet"] = {

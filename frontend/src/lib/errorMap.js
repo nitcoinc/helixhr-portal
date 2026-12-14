@@ -192,7 +192,6 @@ export function toPlainError(error, fallback = FALLBACK_ERROR) {
   return (chosen ?? toPlainMessage(error?.message ?? (typeof error === 'string' ? error : ''))).replace(/\s+([.,;:])/g, '$1') || fallback
 }
 
-/** `toPlainError` plus the leave screen's plain-English translations. */
 export function toPlainLeaveError(error) {
   const raw = toPlainError(error, '')
   for (const { test, message } of PATTERNS) {

@@ -611,9 +611,6 @@ NOTIFICATION_EVENTS = {
 			" ({{ item.age_days }} day(s))</li>{% endfor %}</ul>{% endfor %}"
 		),
 	},
-	# Off until HR switches it on in Email templates (`default_enabled`): a
-	# new daily mail is not something to start sending on the strength of a
-	# deploy. One mail per company the recipient's HR scope covers.
 	"hr_leave_today": {
 		"label": "Who is on leave today (HR)",
 		"audience": "HR",
@@ -1215,7 +1212,7 @@ def render_message(event_key, context, source=None, embed_logo=True, theme=None)
 			["subject", "body", "is_enabled", "hide_logo"],
 			as_dict=True,
 		)
-	if not locked and not (row.is_enabled if row else event.get("default_enabled", True)):
+	if not locked and not event_is_enabled(event, row):
 		return None
 	if row and row.hide_logo:
 		# The per-template opt-out: the layout prints the company name instead.
@@ -1265,6 +1262,12 @@ def render_message(event_key, context, source=None, embed_logo=True, theme=None)
 		theme=theme,
 	)
 	return {"subject": subject, "content": content, "html": html}
+
+
+def event_is_enabled(event, row):
+	"""Whether an email event sends: its template row's switch, else the
+	event's own default (on unless it says `default_enabled: False`)."""
+	return bool(row.is_enabled) if row else event.get("default_enabled", True)
 
 
 def has_custom_wording(row):

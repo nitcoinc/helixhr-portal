@@ -71,6 +71,7 @@ from hrms.controllers.employee_reminders import (
 )
 
 from helixhr.events import PENDING_SINCE_FIELD as PENDING_SINCE
+from helixhr.events import helixhr_date
 from helixhr.utils import _company_role_holders, active_employee_for_user, company_today
 
 # One row per (event, company) since plan 2026-10-04-004 U1 -- named
@@ -1077,10 +1078,6 @@ def send_overdue_digests():
 	return result
 
 
-# The who-is-on-leave email's rerun guard, like the overdue digest's: one key
-# per (company, company-local day), kept past its own day so a deploy, a
-# `bench migrate` or a cache clear mid-day does not send it twice
-# (`hooks.persistent_cache_keys`).
 LEAVE_TODAY_GUARD_PREFIX = "helixhr-leave-today|"
 LEAVE_TODAY_GUARD_SECONDS = 36 * 60 * 60
 LEAVE_TODAY_ERROR_TITLE = "HelixHR leave-today emails"
@@ -1129,8 +1126,7 @@ def send_leave_today_digests():
 			)
 			continue
 
-		from helixhr.events import helixhr_date
-
+		day_text = helixhr_date(day)
 		for user in hr_users if people else ():
 			try:
 				if not scope_covers(resolve_admin_scope(user), company):
@@ -1138,7 +1134,7 @@ def send_leave_today_digests():
 				send_notification(
 					"hr_leave_today",
 					[user],
-					{"company": company, "day": helixhr_date(day), "count": len(people), "people": people},
+					{"company": company, "day": day_text, "count": len(people), "people": people},
 				)
 				result["recipients"] += 1
 			except Exception:
@@ -1156,8 +1152,6 @@ def _on_leave_on(company, day):
 	"""Everyone in `company` on approved leave on `day`, by name, shaped for
 	the email: the leave type, a half-day marker when `day` is the half day,
 	and the last day of the leave."""
-	from helixhr.events import helixhr_date
-
 	rows = frappe.get_all(
 		"Leave Application",
 		filters={

@@ -477,8 +477,6 @@ scheduler_events = {
 			# Since 2026-10-29: each company's overdue digest at its own
 			# midnight, guarded per (company, local day).
 			"helixhr.reminders.send_overdue_digests",
-			# Each company's who-is-on-leave email to HR Managers at its own
-			# midnight, off until HR switches it on in Email templates.
 			"helixhr.reminders.send_leave_today_digests",
 		],
 	},
