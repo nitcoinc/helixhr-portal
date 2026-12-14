@@ -11,6 +11,7 @@ import { dateTileParts, formatDate, formatDateRange, today } from '@/lib/dates'
 import { toPlainLeaveError } from '@/lib/errorMap'
 import { decidedByLine } from '@/lib/statusBadge'
 import { useIsDesktop } from '@/lib/useIsDesktop'
+import { useSheetClose } from '@/lib/useSheetClose'
 
 // P2-U5 / KTD5. `/leave` and `/leave/:name` are the same component: the
 // selected record is a route parameter, so refresh and browser Back land on
@@ -184,6 +185,8 @@ const isDesktop = useIsDesktop()
 
 const showForm = ref(false)
 const formInitial = ref(null)
+const formRef = ref(null)
+const sheet = useSheetClose({ open: showForm, dirty: () => !!formRef.value?.dirty })
 
 function askForLeave() {
   formInitial.value = null
@@ -744,14 +747,20 @@ async function doWithdraw() {
     </div>
 
     <Dialog
-      v-model="showForm"
+      :model-value="showForm"
       :options="{ title: 'Ask for leave' }"
+      disable-outside-click-to-close
+      @update:model-value="sheet.onUpdate"
     >
       <template #body-content>
         <LeaveForm
+          ref="formRef"
           :initial="formInitial"
+          :confirming="sheet.confirming.value"
           @applied="onApplied"
-          @cancel="showForm = false"
+          @cancel="sheet.requestClose"
+          @keep="sheet.keep"
+          @discard="sheet.discard"
         />
       </template>
     </Dialog>

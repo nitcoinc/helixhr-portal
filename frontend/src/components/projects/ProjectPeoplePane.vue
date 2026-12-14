@@ -16,6 +16,7 @@ import Avatar from '@/components/Avatar.vue'
 import ProjectMemberPicker from '@/components/ProjectMemberPicker.vue'
 import SearchField from '@/components/SearchField.vue'
 import { listWords } from '@/lib/projects'
+import { useSheetClose } from '@/lib/useSheetClose'
 import { useProjectPane } from '@/lib/useProjectPane'
 
 const props = defineProps({
@@ -108,6 +109,8 @@ const storedPicks = computed(() =>
 )
 
 const dialogOpen = ref(false)
+// Back closes the open sheet instead of leaving the page under it.
+useSheetClose({ open: dialogOpen })
 // 'on' | 'edit' | 'off'; kept while the dialog closes so its title holds.
 const dialogMode = ref('on')
 const picks = ref([])
@@ -381,6 +384,7 @@ watch(
     <Dialog
       v-model="dialogOpen"
       :options="{ title: DIALOG[dialogMode].title, size: 'sm' }"
+      disable-outside-click-to-close
     >
       <template #body-content>
         <div class="space-y-3">

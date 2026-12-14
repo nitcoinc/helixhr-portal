@@ -1,5 +1,6 @@
 <script setup>
 import Avatar from '@/components/Avatar.vue'
+import SheetActions from '@/components/SheetActions.vue'
 import { ref, watch, computed, onMounted, onUnmounted } from 'vue'
 import { createResource, FormControl, Button } from 'frappe-ui'
 import { toPlainLeaveError } from '@/lib/errorMap'
@@ -22,8 +23,10 @@ import { today } from '@/lib/dates'
 const props = defineProps({
   /** Values to start from, for "Edit and resend" or "Apply again". */
   initial: { type: Object, default: null },
+  /** The host's discard prompt is showing (see `useSheetClose`). */
+  confirming: { type: Boolean, default: false },
 })
-const emit = defineEmits(['applied', 'cancel'])
+const emit = defineEmits(['applied', 'cancel', 'keep', 'discard'])
 
 const context = createResource({
   url: 'helixhr.api.get_leave_form_context',
@@ -44,6 +47,10 @@ const toDate = ref(props.initial?.to_date || startingDate || today())
 const halfDay = ref(!!props.initial?.half_day)
 const description = ref(props.initial?.description || '')
 const error = ref('')
+
+// Typed text is what a stray close would lose; the host asks before dropping it.
+const dirty = computed(() => description.value !== (props.initial?.description || ''))
+defineExpose({ dirty })
 
 const types = computed(() => context.data?.types || [])
 const approver = computed(() => context.data?.approver || '')
@@ -349,8 +356,11 @@ async function submit() {
       {{ blockedReason }}
     </p>
 
-    <div
-      class="sticky bottom-0 -mx-1 flex items-center gap-2 border-t border-outline-gray-1 bg-surface-white px-1 py-3"
+    <SheetActions
+      class="sticky bottom-0 -mx-1 border-t border-outline-gray-1 bg-surface-white px-1 py-3"
+      :confirming="confirming"
+      @keep="emit('keep')"
+      @discard="emit('discard')"
     >
       <Button
         variant="solid"
@@ -368,6 +378,6 @@ async function submit() {
       >
         Cancel
       </Button>
-    </div>
+    </SheetActions>
   </form>
 </template>

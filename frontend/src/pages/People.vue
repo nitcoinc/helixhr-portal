@@ -8,6 +8,7 @@ import AsyncState from '@/components/AsyncState.vue'
 import Icon from '@/components/Icon.vue'
 import SearchField from '@/components/SearchField.vue'
 import SegmentedChips from '@/components/SegmentedChips.vue'
+import SheetActions from '@/components/SheetActions.vue'
 import RelieveSheet from '@/components/people/RelieveSheet.vue'
 import { call } from '@/lib/api'
 import { formatDate, isDueBy } from '@/lib/dates'
@@ -16,6 +17,7 @@ import { notify } from '@/lib/notify'
 import { employeeNumberAddsNothing, fieldOptions, filterByField, sortRows } from '@/lib/lists'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
 import { useIsDesktop } from '@/lib/useIsDesktop'
+import { useSheetClose } from '@/lib/useSheetClose'
 import { session } from '@/lib/session'
 
 // P6-U5 / P6-R1, P6-R2, P6-R13. Find a person, then read them.
@@ -246,6 +248,12 @@ const editDialogOpen = computed({
   set: (value) => {
     if (!value) closeEdit()
   },
+})
+// Closing with a field changed asks first; the baseline is the record the
+// form was filled from.
+const editSheet = useSheetClose({
+  open: editDialogOpen,
+  dirty: () => (CARD_FIELDS[editingCard.value] || []).some((field) => form[field] !== (profile.value?.[field] || '')),
 })
 const editDialogTitle = computed(
   () =>
@@ -1003,8 +1011,10 @@ function applyLeaving() {
            fields it shows and submits is decided by `editingCard`/
            `CARD_FIELDS`, not by which dialog markup is on screen. -->
       <Dialog
-        v-model="editDialogOpen"
+        :model-value="editDialogOpen"
         :options="{ title: editDialogTitle, size: 'lg' }"
+        disable-outside-click-to-close
+        @update:model-value="editSheet.onUpdate"
       >
         <template #body-content>
           <div
@@ -1278,7 +1288,11 @@ function applyLeaving() {
           </div>
         </template>
         <template #actions>
-          <div class="flex items-center gap-2">
+          <SheetActions
+            :confirming="editSheet.confirming.value"
+            @keep="editSheet.keep"
+            @discard="editSheet.discard"
+          >
             <Button
               variant="solid"
               theme="blue"
@@ -1289,11 +1303,11 @@ function applyLeaving() {
             </Button>
             <Button
               variant="ghost"
-              @click="closeEdit"
+              @click="editSheet.requestClose"
             >
               Cancel
             </Button>
-          </div>
+          </SheetActions>
         </template>
       </Dialog>
 

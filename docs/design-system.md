@@ -229,6 +229,18 @@ on the dialog, so Back runs through whatever the sheet does with Escape. A watch
 so a dialog that stays open gets a fresh one; a real Escape key is not also turned into a second
 close. Elsewhere Back behaves as before.
 
+**Form sheets keep typed input.** Every form sheet passes `disable-outside-click-to-close`, so a
+stray tap on the backdrop does nothing. Sheets with free text (Ask for leave, New request, Fix a
+day, Relieve, People edit) also go through `useSheetClose` (`frontend/src/lib/useSheetClose.js`):
+the form reports `dirty`, and Escape, Back, the close button or Cancel on a dirty form swap the
+action row for an inline "Discard what you typed?" prompt (`SheetActions.vue`, same grid cell, so
+the sheet does not change height). Focus lands on Keep editing and returns to the last field on
+Keep; another Escape or Back while the prompt shows is Keep, never Discard. A New request with a
+file chosen counts as dirty. Where `CloseWatcher` is missing (Firefox Android) or spent, the
+composable's `onBeforeRouteLeave` guard turns a history pop under an open sheet into the same
+close request and cancels it, so the URL is restored; a link inside the sheet still navigates.
+A sheet with nothing worth guarding calls `useSheetClose({ open })` for that Back behaviour alone.
+
 One value in there is load-bearing rather than cosmetic: `.dialog-overlay { z-index: 50 }`. The
 bottom tab bar is `z-10` and therefore its own stacking context, and reka-ui portals the overlay to
 the end of `<body>` with `z-index: auto` — without a value a sheet renders *behind* the tab bar it

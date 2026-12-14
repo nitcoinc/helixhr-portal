@@ -4,10 +4,12 @@ import { createResource, Dialog, FormControl, Button } from 'frappe-ui'
 import AsyncState from '@/components/AsyncState.vue'
 import SegmentedChips from '@/components/SegmentedChips.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
+import SheetActions from '@/components/SheetActions.vue'
 import StepStrip from '@/components/StepStrip.vue'
 import { FALLBACK_ERROR, toPlainMessage } from '@/lib/errorMap'
 import { HOLIDAY_LIST_UNKNOWN } from '@/lib/holidays'
 import { formatDate, formatDateRange, today } from '@/lib/dates'
+import { useSheetClose } from '@/lib/useSheetClose'
 
 // P3-U6 step 2 / P3-R12, P3-R13, P3-R17. "Fix a day": the sheet that raises
 // an Attendance Request, and the sheet that shows one afterwards.
@@ -55,6 +57,10 @@ const halfDay = ref(false)
 const explanation = ref('')
 const error = ref('')
 const sending = ref(false)
+
+// The explanation is the only free text, and the only thing a stray close
+// would lose; the ask form's defaults are cheap to pick again.
+const sheet = useSheetClose({ open, dirty: () => !props.name && explanation.value.trim() !== '' })
 
 const reasonChoices = computed(() => (props.reasons.length ? props.reasons : ['Work From Home', 'On Duty']))
 const reasonOptions = computed(() => reasonChoices.value.map((value) => ({ value, label: value })))
@@ -266,8 +272,10 @@ const decisionLabel = computed(() => (isRejected.value ? 'Rejected' : 'Sent back
 
 <template>
   <Dialog
-    v-model="open"
+    :model-value="open"
     :options="{ title, size: 'sm' }"
+    disable-outside-click-to-close
+    @update:model-value="sheet.onUpdate"
   >
     <template #body-content>
       <!-- ------------------------------------------------ one request --- -->
@@ -550,8 +558,11 @@ const decisionLabel = computed(() => (isRejected.value ? 'Rejected' : 'Sent back
           {{ error }}
         </p>
 
-        <div
-          class="sticky bottom-0 -mx-1 flex items-center gap-2 border-t border-outline-gray-1 bg-surface-white px-1 py-3"
+        <SheetActions
+          class="sticky bottom-0 -mx-1 border-t border-outline-gray-1 bg-surface-white px-1 py-3"
+          :confirming="sheet.confirming.value"
+          @keep="sheet.keep"
+          @discard="sheet.discard"
         >
           <Button
             variant="solid"
@@ -565,11 +576,11 @@ const decisionLabel = computed(() => (isRejected.value ? 'Rejected' : 'Sent back
           <Button
             variant="subtle"
             type="button"
-            @click="open = false"
+            @click="sheet.requestClose"
           >
             Cancel
           </Button>
-        </div>
+        </SheetActions>
       </form>
     </template>
   </Dialog>

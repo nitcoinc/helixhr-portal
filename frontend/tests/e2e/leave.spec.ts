@@ -1,4 +1,4 @@
-import { test, expect, request, APIRequestContext } from './fixtures'
+import { test, expect, request, APIRequestContext, Page } from './fixtures'
 
 // P2-U5. Leave, end to end: the ask sheet's server-derived preview, the
 // manager's reason on a sent-back request, and withdrawal by lifecycle.
@@ -448,5 +448,123 @@ test.describe('employee', () => {
       await employeeApi.dispose()
       await api.dispose()
     }
+  })
+})
+
+// The ask sheet is a form: a stray tap, Escape or Back must not throw away what
+// was typed. Nothing here sends a request, so it also runs on the phone
+// project.
+test.describe('the ask sheet keeps what was typed', () => {
+  test.beforeEach(async ({}, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('employee'), 'employee-only scenarios')
+  })
+
+  const REASON = 'Family wedding, back on the Monday.'
+
+  // A real history entry to go Back to: the push has to wait for the router's
+  // first navigation, or it replaces that entry instead.
+  async function pushRoute(page: Page, path: string) {
+    await page.evaluate((to) => {
+      const router = document.getElementById('app')!.__vue_app__.config.globalProperties.$router
+      return router.isReady().then(() => router.push(to))
+    }, path)
+  }
+
+  async function openAsk(page: Page) {
+    await page.goto('/helixhr/leave')
+    await page.getByRole('button', { name: 'Ask for leave' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    return dialog
+  }
+
+  test('a tap on the backdrop leaves the sheet open with the text intact', async ({ page }) => {
+    const dialog = await openAsk(page)
+    await dialog.getByLabel('Reason (optional)').fill(REASON)
+    await page.mouse.click(5, 5)
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByLabel('Reason (optional)')).toHaveValue(REASON)
+  })
+
+  test('Escape on a dirty form asks; Keep returns to the field, Discard closes', async ({ page }) => {
+    const dialog = await openAsk(page)
+    const reason = dialog.getByLabel('Reason (optional)')
+    await reason.fill(REASON)
+    await page.keyboard.press('Escape')
+
+    const prompt = dialog.getByTestId('sheet-discard-prompt')
+    await expect(prompt).toBeVisible()
+    await expect(prompt.getByRole('button', { name: 'Keep editing' })).toBeFocused()
+    // Another Escape while it shows is Keep, never Discard.
+    await page.keyboard.press('Escape')
+    await expect(prompt).toHaveCount(0)
+    await expect(dialog).toBeVisible()
+    await expect(reason).toBeFocused()
+    await expect(reason).toHaveValue(REASON)
+
+    await page.keyboard.press('Escape')
+    await expect(prompt).toBeVisible()
+    await prompt.getByRole('button', { name: 'Keep editing' }).click()
+    await expect(reason).toBeFocused()
+    await expect(reason).toHaveValue(REASON)
+
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await prompt.getByRole('button', { name: 'Discard' }).click()
+    await expect(dialog).toHaveCount(0)
+  })
+
+  test('Escape on a clean form closes it without asking', async ({ page }) => {
+    const dialog = await openAsk(page)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  })
+
+  test('one real Escape on a dirty sheet shows exactly one prompt, and it stays', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'employee', 'Chromium desktop: the CloseWatcher also sees this key')
+    const dialog = await openAsk(page)
+    await dialog.getByLabel('Reason (optional)').fill(REASON)
+    await page.keyboard.press('Escape')
+    const prompt = dialog.getByTestId('sheet-discard-prompt')
+    await expect(prompt).toBeVisible()
+    await page.waitForTimeout(400)
+    await expect(prompt).toHaveCount(1)
+    await expect(prompt).toBeVisible()
+    await expect(dialog.getByLabel('Reason (optional)')).toHaveValue(REASON)
+  })
+
+  test('Back asks, and asks again after Keep, with the text intact', async ({ page }) => {
+    await page.goto('/helixhr/')
+    await pushRoute(page, '/leave')
+    await page.getByRole('button', { name: 'Ask for leave' }).click()
+    const dialog = page.getByRole('dialog')
+    const reason = dialog.getByLabel('Reason (optional)')
+    await reason.fill(REASON)
+    const prompt = dialog.getByTestId('sheet-discard-prompt')
+
+    for (let round = 0; round < 2; round++) {
+      await page.goBack()
+      await expect(prompt).toBeVisible()
+      await expect(page).toHaveURL(/\/helixhr\/leave$/)
+      await prompt.getByRole('button', { name: 'Keep editing' }).click()
+      await expect(prompt).toHaveCount(0)
+      await expect(reason).toHaveValue(REASON)
+    }
+    // A second Back while the prompt shows is Keep as well.
+    await page.goBack()
+    await expect(prompt).toBeVisible()
+    await page.goBack()
+    await expect(prompt).toHaveCount(0)
+    await expect(dialog).toBeVisible()
+  })
+
+  test('Back closes a clean sheet and the page stays put', async ({ page }) => {
+    await page.goto('/helixhr/')
+    await pushRoute(page, '/leave')
+    await page.getByRole('button', { name: 'Ask for leave' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await page.goBack()
+    await expect(dialog).toHaveCount(0)
+    await expect(page).toHaveURL(/\/helixhr\/leave$/)
   })
 })

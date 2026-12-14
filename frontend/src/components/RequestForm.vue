@@ -2,6 +2,7 @@
 import { ref, computed, watch } from 'vue'
 import { createResource, FormControl, Button } from 'frappe-ui'
 import AsyncState from '@/components/AsyncState.vue'
+import SheetActions from '@/components/SheetActions.vue'
 import { attachToRequest } from '@/lib/api'
 
 // P2-U8. The new-request sheet.
@@ -26,8 +27,10 @@ const props = defineProps({
   // with the field and the value on screen. Passed as a prop, never through
   // the URL, so profile values stay out of browser history and access logs.
   initialDetails: { type: String, default: '' },
+  /** The host's discard prompt is showing (see `useSheetClose`). */
+  confirming: { type: Boolean, default: false },
 })
-const emit = defineEmits(['created', 'cancel'])
+const emit = defineEmits(['created', 'cancel', 'keep', 'discard'])
 
 // P5-R1: categories are app records. HR can add or retire one without a
 // frontend deploy; the server validates the selected name again on submit.
@@ -67,6 +70,13 @@ watch(
 const details = ref(props.initialDetails || '')
 const file = ref(null)
 const error = ref('')
+
+// What a stray close would lose. A chosen file counts: it cannot be restored
+// from the page, only picked again.
+const dirty = computed(
+  () => subject.value !== (props.initialSubject || '') || details.value !== (props.initialDetails || '') || !!file.value,
+)
+defineExpose({ dirty })
 
 /** A v4 UUID. `crypto.randomUUID` needs a secure context, which the portal
  * always has in production and on localhost; the fallback keeps a plain-HTTP
@@ -284,8 +294,11 @@ async function submit() {
       {{ error }}
     </p>
 
-    <div
-      class="sticky bottom-0 -mx-1 flex items-center gap-2 border-t border-outline-gray-1 bg-surface-white px-1 py-3"
+    <SheetActions
+      class="sticky bottom-0 -mx-1 border-t border-outline-gray-1 bg-surface-white px-1 py-3"
+      :confirming="confirming"
+      @keep="emit('keep')"
+      @discard="emit('discard')"
     >
       <Button
         variant="solid"
@@ -303,6 +316,6 @@ async function submit() {
       >
         Cancel
       </Button>
-    </div>
+    </SheetActions>
   </form>
 </template>

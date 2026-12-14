@@ -1,6 +1,7 @@
 <script setup>
 import { computed, reactive, ref } from 'vue'
 import { createResource, Dialog, FormControl, Button } from 'frappe-ui'
+import { useSheetClose } from '@/lib/useSheetClose'
 
 // P5-KTD12: exactly the fields `LEAVE_TYPE_EDITABLE_FIELDS` names in
 // helixhr/utils.py -- not the thirty HRMS ships on this form. U2 added the
@@ -35,6 +36,8 @@ const dialogOpen = computed({
     if (!value) cancel()
   },
 })
+// Back closes the open sheet instead of leaving the page under it.
+useSheetClose({ open: dialogOpen })
 const dialogTitle = computed(() =>
   editing.value === '__new__' ? 'New leave type' : `Edit ${form.leave_type_name || 'leave type'}`,
 )
@@ -146,6 +149,7 @@ async function submit() {
     <Dialog
       v-model="dialogOpen"
       :options="{ title: dialogTitle, size: 'md' }"
+      disable-outside-click-to-close
     >
       <template #body-content>
         <div

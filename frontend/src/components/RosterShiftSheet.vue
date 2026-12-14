@@ -6,6 +6,7 @@ import { addCalendarDays, formatDate, formatDateRange } from '@/lib/dates'
 import { shiftHours } from '@/lib/roster'
 import { blocksLabel, isOneDayOp, lineCovers, opLabel, skipFlags } from '@/lib/rosterRequests'
 import { session } from '@/lib/session'
+import { useSheetClose } from '@/lib/useSheetClose'
 import SegmentedChips from '@/components/SegmentedChips.vue'
 import RosterPeoplePicker from '@/components/RosterPeoplePicker.vue'
 
@@ -76,6 +77,8 @@ const open = computed({
   get: () => props.modelValue,
   set: (value) => emit('update:modelValue', value),
 })
+// Back closes the open sheet instead of leaving the page under it.
+useSheetClose({ open })
 
 const proposing = computed(() => props.mode === 'propose')
 // Propose mode, a cell the draft already changes: its summary first, and the
@@ -492,6 +495,7 @@ function submit() {
   <Dialog
     v-model="open"
     :options="{ title, size: 'sm' }"
+    disable-outside-click-to-close
   >
     <template #body-content>
       <!-- Propose mode, a cell the draft already changes: what is proposed,

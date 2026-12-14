@@ -18,6 +18,7 @@ import { CORRECTABLE_FIELDS, spokenValue } from '@/lib/profileCorrection'
 import { focusNear } from '@/lib/focus'
 import { isOwed, latestOnly, myRequestSections } from '@/lib/requests'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
+import { useSheetClose } from '@/lib/useSheetClose'
 
 // Plan 2026-10-17-001 U8 (R21, KTD14). The employee's workspace -- their own
 // requests, the one they opened, and the new-request sheet -- moved out of
@@ -243,6 +244,8 @@ async function retryUpload() {
 // --- asking ------------------------------------------------------------
 
 const showForm = ref(!!route.query.subject || !!route.query.category)
+const formRef = ref(null)
+const sheet = useSheetClose({ open: showForm, dirty: () => !!formRef.value?.dirty })
 // Plan 2026-10-17-001 U4: "Ask HR" sends this same prefill while the page is
 // already open, which reuses this component rather than mounting it again.
 watch(
@@ -782,16 +785,22 @@ defineExpose({ newRequest })
     </div>
 
     <Dialog
-      v-model="showForm"
+      :model-value="showForm"
       :options="{ title: 'New request' }"
+      disable-outside-click-to-close
+      @update:model-value="sheet.onUpdate"
     >
       <template #body-content>
         <RequestForm
+          ref="formRef"
           :initial-category="route.query.category"
           :initial-subject="route.query.subject"
           :initial-details="route.query.details"
+          :confirming="sheet.confirming.value"
           @created="onCreated"
-          @cancel="showForm = false"
+          @cancel="sheet.requestClose"
+          @keep="sheet.keep"
+          @discard="sheet.discard"
         />
       </template>
     </Dialog>

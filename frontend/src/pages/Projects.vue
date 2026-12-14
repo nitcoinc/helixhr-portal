@@ -25,6 +25,7 @@ import {
   sortProjects,
 } from '@/lib/projects'
 import { useIsDesktop } from '@/lib/useIsDesktop'
+import { useSheetClose } from '@/lib/useSheetClose'
 
 // P7-U5 / P7-R1-R3. Administer the projects a caller can reach, per
 // `resolve_project_scope` -- a HelixHR Delivery Manager sees exactly the
@@ -167,6 +168,8 @@ function openProject(project) {
 // --- creating a project ------------------------------------------------------
 
 const showCreateForm = ref(false)
+// Back closes the open sheet instead of leaving the page under it.
+useSheetClose({ open: showCreateForm })
 const newProjectName = ref('')
 const newProjectBillable = ref(false)
 const newProjectPriority = ref('')
@@ -421,6 +424,7 @@ watch(
       <Dialog
         v-model="showCreateForm"
         :options="{ title: 'New project', size: 'md' }"
+        disable-outside-click-to-close
       >
         <template #body-content>
           <form

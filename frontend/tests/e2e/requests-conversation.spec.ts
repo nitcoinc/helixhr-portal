@@ -337,3 +337,37 @@ test('a search from the default chip finds a closed request below the active one
   await expect(page.getByTestId('work-search-hint')).toHaveCount(0)
   await expect(inboxRow(page, `${stamp} declined`)).toHaveCount(0)
 })
+
+test('the new-request sheet keeps what was typed, and a chosen file counts', async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith('employee'), 'the employee side')
+  await page.goto('/helixhr/requests')
+  await page.getByRole('button', { name: 'New request' }).first().click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+
+  // Nothing typed: Escape closes at once.
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'New request' }).first().click()
+  await expect(dialog).toBeVisible()
+  await page.mouse.click(5, 5)
+  await expect(dialog).toBeVisible()
+
+  // A chosen attachment alone is unsaved input.
+  await dialog.locator('#request-attachment').setInputFiles({
+    name: 'note.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4\n%%EOF'),
+  })
+  await page.keyboard.press('Escape')
+  const prompt = dialog.getByTestId('sheet-discard-prompt')
+  await expect(prompt).toBeVisible()
+  await prompt.getByRole('button', { name: 'Keep editing' }).click()
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('#request-attachment')).toHaveValue(/note\.pdf/)
+
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await prompt.getByRole('button', { name: 'Discard' }).click()
+  await expect(dialog).toHaveCount(0)
+})
