@@ -6,6 +6,7 @@ import { call } from '@/lib/api'
 import { useFieldErrors } from '@/lib/fieldErrors'
 import { formatDateTime } from '@/lib/dates'
 import { Button } from 'frappe-ui'
+import { notify } from '@/lib/notify'
 import Icon from '@/components/Icon.vue'
 
 const props = defineProps({
@@ -99,8 +100,30 @@ const combinedTimeline = computed(() => {
   // Frappe timestamps share one zero-padded site-time format, so they sort as
   // strings; `new Date()` rejects the space-separated form in Safari.
   result.sort((a, b) => String(a.on || '').localeCompare(String(b.on || '')))
+  // A key that survives a refetch that prepends or reorders, so Vue moves
+  // rows instead of rewriting their text. The counter keeps two entries
+  // written in the same second apart.
+  const seen = new Map()
+  for (const item of result) {
+    const base = `${item.on}|${item.isMilestone ? item.label : `${item.kind}|${item.author}`}`
+    const count = seen.get(base) || 0
+    seen.set(base, count + 1)
+    item.key = `${base}|${count}`
+  }
   return result
 })
+
+// The button that was pressed stays focusable (aria-disabled), but the page
+// re-renders around it after a post; put focus back where the next reply is
+// typed once the box has stopped being read-only.
+async function returnFocus() {
+  await nextTick()
+  box.value?.focus()
+}
+
+// The page that owns this thread re-reads the request after a post, which
+// swaps the thread for its skeleton and back; it asks for focus again then.
+defineExpose({ focusBox: () => box.value?.focus() })
 
 async function sendNote() {
   const text = message.value.trim()
@@ -132,12 +155,12 @@ async function sendNote() {
     }
     message.value = ''
     emit('posted')
-    await nextTick()
-    box.value?.focus()
+    notify.success(isEmployee.value ? 'Reply sent' : 'Comment sent')
   } catch (failure) {
     postError.value = failure?.messages?.[0] || "That didn't send. Try again."
   } finally {
     posting.value = false
+    await returnFocus()
   }
 }
 
@@ -168,8 +191,7 @@ async function sendAndWait() {
     })
     message.value = ''
     emit('posted')
-    await nextTick()
-    box.value?.focus()
+    notify.success('Sent. Waiting for a reply')
   } catch (failure) {
     postError.value = failure?.messages?.[0] || "That didn't send. Try again."
     waitRefused.value = true
@@ -177,6 +199,7 @@ async function sendAndWait() {
   } finally {
     posting.value = false
     postingWait.value = false
+    await returnFocus()
   }
 }
 </script>
@@ -194,11 +217,10 @@ async function sendAndWait() {
       v-if="combinedTimeline.length"
       class="space-y-2"
       aria-label="Conversation"
-      aria-live="polite"
     >
       <li
-        v-for="(item, index) in combinedTimeline"
-        :key="index"
+        v-for="item in combinedTimeline"
+        :key="item.key"
       >
         <!-- Milestone -->
         <div
@@ -291,7 +313,7 @@ async function sendAndWait() {
         v-model="message"
         data-testid="thread-box"
         class="min-h-20 w-full rounded-md border border-outline-gray-2 bg-surface-white p-2 text-sm text-ink-gray-8"
-        :disabled="posting"
+        :readonly="posting"
         rows="2"
         aria-required="true"
         v-bind="aria('message')"

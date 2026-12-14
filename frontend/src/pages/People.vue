@@ -599,6 +599,7 @@ function applyLeaving() {
               <Button
                 v-if="canEdit"
                 variant="ghost"
+                label="Edit overview"
                 data-testid="person-edit-overview"
                 @click="openEdit('overview')"
               >
@@ -720,6 +721,7 @@ function applyLeaving() {
               <Button
                 v-if="canEdit"
                 variant="ghost"
+                label="Edit joining details"
                 data-testid="person-edit-joining"
                 @click="openEdit('joining')"
               >
@@ -777,6 +779,7 @@ function applyLeaving() {
               <Button
                 v-if="canEdit"
                 variant="ghost"
+                label="Edit approvers and shift"
                 data-testid="person-edit-approvers"
                 @click="openEdit('approvers')"
               >

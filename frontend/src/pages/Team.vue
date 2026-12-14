@@ -9,7 +9,7 @@ import TabBar from '@/components/TabBar.vue'
 import AsyncState from '@/components/AsyncState.vue'
 import Icon from '@/components/Icon.vue'
 import SegmentedChips from '@/components/SegmentedChips.vue'
-import { addCalendarDays, dateTileParts, formatDateRange, mondayOf, today } from '@/lib/dates'
+import { addCalendarDays, dateTileParts, formatDate, formatDateRange, mondayOf, today } from '@/lib/dates'
 import { trimNumber } from '@/lib/hours'
 import { offFirst } from '@/lib/lists'
 import { WEEKDAYS } from '@/lib/week'
@@ -491,6 +491,7 @@ const quietWeek = computed(() => !noReports.value && !hasLeave.value)
       <div class="hidden lg:block">
         <div
           class="surface-card elev-1 overflow-x-auto p-4"
+          role="group"
           aria-label="Team week"
         >
           <div class="min-w-[44rem]">
@@ -604,35 +605,35 @@ const quietWeek = computed(() => !noReports.value && !hasLeave.value)
 
       <!-- Legend, then the scope. Both are the same kind of statement: what
            this screen is showing, and what it is deliberately not. -->
-      <div
+      <ul
         class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-ink-gray-6"
         aria-label="Legend"
       >
         <!-- MH-20: the pastel fills measure ~1.2:1 on paper; each swatch carries
              its own ink edge (>= 3:1), as Attendance's legend does (ED-16). -->
-        <span class="inline-flex items-center gap-1.5">
+        <li class="inline-flex items-center gap-1.5">
           <span
             class="h-3 w-6 rounded border bg-surface-green-2 border-[color:var(--ink-green-3)]"
             aria-hidden="true"
           />
           Approved
-        </span>
-        <span class="inline-flex items-center gap-1.5">
+        </li>
+        <li class="inline-flex items-center gap-1.5">
           <span
             class="h-3 w-6 rounded border bg-surface-amber-1 border-[color:var(--ink-amber-3)]"
             aria-hidden="true"
           />
           Waiting for a decision
-        </span>
+        </li>
         <!-- The phone has no grid to dim, so this one is desktop's. -->
-        <span class="hidden items-center gap-1.5 lg:inline-flex">
+        <li class="hidden items-center gap-1.5 lg:inline-flex">
           <span
             class="h-3 w-6 rounded border bg-surface-gray-3 border-[color:var(--ink-gray-5)]"
             aria-hidden="true"
           />
           Weekend or holiday
-        </span>
-      </div>
+        </li>
+      </ul>
 
       <p class="mt-3 text-sm text-ink-gray-5">
         Only the people who report to you, and only this week.<template v-if="notShown">
@@ -764,21 +765,26 @@ const quietWeek = computed(() => !noReports.value && !hasLeave.value)
           </p>
 
           <div class="mt-3 overflow-x-auto">
-            <table
-              class="w-full min-w-[36rem] text-sm"
-              aria-label="Hours by day"
-            >
+            <table class="w-full min-w-[36rem] text-sm">
+              <caption class="sr-only">
+                Hours by day
+              </caption>
               <thead>
                 <tr class="label !text-ink-gray-5">
-                  <th class="py-1 pr-2 text-left font-medium">
+                  <th
+                    scope="col"
+                    class="py-1 pr-2 text-left font-medium"
+                  >
                     Work
                   </th>
                   <th
-                    v-for="date in memberDates"
+                    v-for="(date, index) in memberDates"
                     :key="date"
+                    scope="col"
                     class="px-1 py-1 text-center font-medium"
                   >
-                    {{ tile(date).day }}
+                    <span aria-hidden="true">{{ tile(date).day }}</span>
+                    <span class="sr-only">{{ WEEKDAYS[index] }} {{ formatDate(date) }}</span>
                   </th>
                 </tr>
               </thead>
@@ -788,7 +794,10 @@ const quietWeek = computed(() => !noReports.value && !hasLeave.value)
                   :key="`${line.project}|${line.task || ''}`"
                   class="border-t border-outline-gray-2"
                 >
-                  <td class="py-1.5 pr-2">
+                  <th
+                    scope="row"
+                    class="py-1.5 pr-2 text-left font-normal"
+                  >
                     <span class="block truncate font-medium text-ink-gray-9">
                       {{ line.project }}
                     </span>
@@ -798,7 +807,7 @@ const quietWeek = computed(() => !noReports.value && !hasLeave.value)
                     >
                       {{ line.task }}
                     </span>
-                  </td>
+                  </th>
                   <td
                     v-for="date in memberDates"
                     :key="date"

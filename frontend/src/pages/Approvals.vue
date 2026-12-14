@@ -1602,25 +1602,17 @@ function onQueueKey(event) {
                            the two kinds the batch takes, and only while the
                            server still calls the row clean. -->
                               <button
-                                v-if="section.key === 'normal' && canBulkSelect"
+                                v-if="section.key === 'normal' && canBulkSelect && selectable(row)"
                                 type="button"
                                 class="flex w-11 shrink-0 cursor-pointer items-center justify-center border-r border-outline-gray-2"
-                                :class="selectable(row) ? '' : 'cursor-default'"
-                                :aria-label="isSelected(row) ? `Unselect ${rowSummary(row)}` : `Select ${rowSummary(row)}`"
+                                :aria-label="`Select ${rowSummary(row)}`"
                                 :aria-pressed="isSelected(row)"
                                 :data-testid="`bulk-check-${row.kind}`"
-                                :tabindex="selectable(row) ? 0 : -1"
                                 @click.stop="toggleBulk(row)"
                               >
-                                <!-- A row the batch can't take keeps the column and its
-                                 rule, so every avatar in the lane lines up; only
-                                 the box is hidden. -->
                                 <span
                                   class="flex h-5 w-5 items-center justify-center rounded border"
-                                  :class="[
-                                    isSelected(row) ? 'border-heading bg-heading text-white' : 'border-[color:var(--ink-gray-5)]',
-                                    selectable(row) ? '' : 'invisible',
-                                  ]"
+                                  :class="isSelected(row) ? 'border-heading bg-heading text-white' : 'border-[color:var(--ink-gray-5)]'"
                                   aria-hidden="true"
                                 >
                                   <Icon
@@ -1630,6 +1622,14 @@ function onQueueKey(event) {
                                   />
                                 </span>
                               </button>
+                              <!-- A row the batch can't take keeps the column and its
+                                   rule, so every avatar in the lane lines up; it
+                                   just has no control. -->
+                              <span
+                                v-else-if="section.key === 'normal' && canBulkSelect"
+                                class="w-11 shrink-0 border-r border-outline-gray-2"
+                                aria-hidden="true"
+                              />
 
                               <button
                                 type="button"

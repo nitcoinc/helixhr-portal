@@ -337,7 +337,7 @@ watch(
         <Button
           v-if="member.employee && canEdit"
           variant="ghost"
-          :aria-label="`Remove ${member.employee_name}`"
+          :label="`Remove ${member.employee_name}`"
           :disabled="setMembers.loading"
           @click="removeMember(member)"
         >

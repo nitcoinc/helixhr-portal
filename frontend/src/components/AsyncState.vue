@@ -1,6 +1,7 @@
 <script setup>
 import { computed, watch } from 'vue'
 import { Button } from 'frappe-ui'
+import { useLoadingStatus } from '@/lib/loadingStatus'
 
 // P2-U3 / P2-R2 / P2-R25. One async region, used by every resource-backed
 // part of every page.
@@ -88,6 +89,14 @@ const state = computed(() => {
   return 'ready'
 })
 
+// The line a screen reader hears while pending: the `<p role="status">` at the
+// foot of the template is there from the first render, empty, and
+// `useLoadingStatus` fills it (lib/loadingStatus.js says why).
+const status = useLoadingStatus(
+  () => state.value === 'pending',
+  () => `Loading ${props.section.replace(/-/g, ' ')}…`,
+)
+
 // P2-R25: the failure carries which call produced it (`helixhrMethod`, set in
 // lib/api.js) and this adds which region was showing it. Logged once per
 // transition into the state, not once per render.
@@ -115,16 +124,17 @@ function retry() {
 </script>
 
 <template>
-  <div :data-async-state="`${section}:${state}`">
-    <!-- Pending. `aria-busy` plus a caption, because a silent pulsing
-         rectangle is not a loading message to a screen reader, and under
-         `prefers-reduced-motion` the pulse is pinned to a resting tint
-         (index.css) so the caption is the only thing left saying so. -->
+  <div
+    :data-async-state="`${section}:${state}`"
+    :aria-busy="state === 'pending' ? 'true' : undefined"
+  >
+    <!-- Pending. The skeleton is only paint, so it is hidden from a screen
+         reader; the status line at the foot of this root says "Loading",
+         and under `prefers-reduced-motion` (the pulse is pinned to a resting
+         tint, index.css) that line is the only thing left saying so. -->
     <div
       v-if="state === 'pending'"
-      aria-busy="true"
-      :aria-label="`Loading ${section.replace(/-/g, ' ')}`"
-      role="status"
+      aria-hidden="true"
     >
       <slot name="skeleton">
         <div
@@ -227,5 +237,12 @@ function retry() {
     </div>
 
     <slot v-else />
+
+    <p
+      class="sr-only"
+      role="status"
+    >
+      {{ status }}
+    </p>
   </div>
 </template>

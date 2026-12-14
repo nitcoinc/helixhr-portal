@@ -14,7 +14,8 @@ import { apiRequest, attachToRequest } from '@/lib/api'
 import { formatDate, formatDateTime } from '@/lib/dates'
 import { markReadKeepalive } from '@/lib/unread'
 import { useIsDesktop } from '@/lib/useIsDesktop'
-import { CORRECTABLE_FIELDS, spokenValue } from '@/lib/profileCorrection'
+import { CORRECTABLE_FIELDS } from '@/lib/profileCorrection'
+import MaskedValue from '@/components/MaskedValue.vue'
 import { focusNear } from '@/lib/focus'
 import { isOwed, latestOnly, myRequestSections } from '@/lib/requests'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
@@ -166,9 +167,14 @@ watch(
   { immediate: true },
 )
 
-function reloadRequest() {
-  detail.fetch()
-  requests.reload()
+const thread = ref(null)
+
+async function reloadRequest() {
+  await Promise.allSettled([detail.fetch(), requests.reload()])
+  // The detail region shows its skeleton while it reloads, so the box the
+  // reply was typed in is gone; the new one takes focus once it is back.
+  await nextTick()
+  thread.value?.focusBox()
 }
 
 function closeDetail() {
@@ -634,10 +640,10 @@ defineExpose({ newRequest })
                 data-testid="request-correction"
               >
                 New {{ CORRECTABLE_FIELDS[selected.correction_field] || selected.correction_field }}:
-                <span
+                <MaskedValue
                   class="tabular text-ink-gray-9"
-                  :aria-label="spokenValue(selected.correction_proposed_masked || '')"
-                >{{ selected.correction_proposed_masked }}</span>
+                  :value="selected.correction_proposed_masked || ''"
+                />
                 <template v-if="selected.profile_change_count > 1">
                   and <span class="tabular">{{ selected.profile_change_count - 1 }}</span> more
                 </template>
@@ -754,6 +760,7 @@ defineExpose({ newRequest })
 
             <!-- P5-R10 / Plan 2026-10-15-003 KTD8: shared thread component. -->
             <RequestThread
+              ref="thread"
               class="mt-4 border-t border-outline-gray-1 pt-4"
               :entries="selected.thread || []"
               :can-comment="!!selected.can_comment"

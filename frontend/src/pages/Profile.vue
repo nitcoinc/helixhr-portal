@@ -10,7 +10,8 @@ import ProfileFields from '@/components/profile/ProfileFields.vue'
 import ProfileTable from '@/components/profile/ProfileTable.vue'
 import BankIdsEditor from '@/components/profile/BankIdsEditor.vue'
 import { uploadMyPhoto } from '@/lib/api'
-import { correctionDraft, spokenValue } from '@/lib/profileCorrection'
+import { correctionDraft } from '@/lib/profileCorrection'
+import MaskedValue from '@/components/MaskedValue.vue'
 import { PHOTO_ACCEPT, PHOTO_MAX_MB, photoRefusal } from '@/lib/profilePhoto'
 import { setMyPhoto } from '@/lib/session'
 
@@ -453,10 +454,10 @@ async function saveChanges() {
                     class="flex flex-wrap justify-between gap-2"
                   >
                     <span class="text-ink-gray-6">{{ row.label }}</span>
-                    <span
+                    <MaskedValue
                       class="text-ink-gray-9"
-                      :aria-label="spokenValue(row.value || '')"
-                    >{{ row.value }}</span>
+                      :value="row.value || ''"
+                    />
                   </li>
                 </ul>
                 <p class="text-ink-gray-6">

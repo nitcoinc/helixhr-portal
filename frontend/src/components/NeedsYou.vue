@@ -26,7 +26,6 @@ const props = defineProps({
   // sibling of "Waiting on others" rather than a row in it (EP-08).
   decided: { type: Array, default: () => [] },
   decidedMore: { type: Number, default: 0 },
-  loading: { type: Boolean, default: false },
   // Shown in the empty state so a clear queue still tells you where you
   // stand rather than just going blank -- the direction's named risk.
   weekHours: { type: Number, default: 0 },
@@ -78,7 +77,7 @@ function capHeight(el) {
 }
 
 watch(
-  () => [props.items, props.waiting, props.decided, props.loading],
+  () => [props.items, props.waiting, props.decided],
   async () => {
     await nextTick()
     queueHeight.value = capHeight(queueList.value)
@@ -110,22 +109,10 @@ async function opened(item) {
       Needs you
     </h2>
 
-    <div
-      v-if="loading"
-      class="space-y-2"
-      aria-busy="true"
-    >
-      <div
-        v-for="n in 2"
-        :key="n"
-        class="h-16 animate-pulse rounded bg-surface-gray-2"
-      />
-    </div>
-
     <!-- An empty queue is the good outcome, so it says so and then names the
          one thing still outstanding rather than reading as a broken page. -->
     <div
-      v-else-if="items.length === 0"
+      v-if="items.length === 0"
       class="surface-card elev-1 p-4"
     >
       <p class="font-heading text-base font-medium text-ink-gray-9">
@@ -233,7 +220,7 @@ async function opened(item) {
     </ul>
 
     <p
-      v-if="!loading && queueTotal > VISIBLE_ROWS"
+      v-if="queueTotal > VISIBLE_ROWS"
       class="mt-2 flex flex-wrap items-center justify-between gap-2 text-sm text-ink-gray-6"
     >
       <span v-if="more > 0">

@@ -154,6 +154,35 @@ test.describe('Portal Admin', () => {
     await expect(page.getByTestId('email-theme-status')).toHaveText('Logo removed.')
   })
 
+  test('a refused clipboard write says so, leaves the draft alone, and repeats audibly', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: () => Promise.reject(new Error('denied')) },
+        configurable: true,
+      })
+    })
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/helixhr/email-templates?group=messages')
+    const editor = page.getByTestId('email-template-editor')
+    await expect(editor).toBeVisible()
+    const subject = editor.locator('#email-template-subject')
+    const body = editor.locator('#email-template-body')
+    const before = [await subject.inputValue(), await body.inputValue()]
+
+    const status = page.getByTestId('email-template-status')
+    const copy = editor.getByRole('button', { name: /^Copy example / }).first()
+    await copy.click()
+    await expect(status).toContainText("Couldn't copy")
+    const first = await status.textContent()
+    expect([await subject.inputValue(), await body.inputValue()]).toEqual(before)
+
+    // The same words again must still change the region's text.
+    await copy.click()
+    await expect.poll(() => status.textContent()).not.toBe(first)
+    await expect(status).toContainText("Couldn't copy")
+    expect([await subject.inputValue(), await body.inputValue()]).toEqual(before)
+  })
+
   // U11 (AI-12, AI-18): a desktop never opens on an empty editor, and the
   // one badge left is the StatusBadge pill.
   test('on a desktop the first customised email (else the first) opens without a click', async ({ page }) => {

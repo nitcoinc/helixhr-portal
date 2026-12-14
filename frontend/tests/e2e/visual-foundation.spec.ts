@@ -333,7 +333,8 @@ test.describe('employee', () => {
 
     const region = page.locator('[data-async-state="requests-list:pending"]')
     await expect(region).toBeVisible()
-    await expect(region.getByRole('status')).toHaveAttribute('aria-busy', 'true')
+    await expect(region).toHaveAttribute('aria-busy', 'true')
+    await expect(region.getByRole('status')).toHaveText(/Loading requests list/)
     // "Sized" is the load-bearing word: an unsized skeleton is what produced
     // the U0 baseline's 0.8431 CLS.
     const height = await region.evaluate((node) => node.getBoundingClientRect().height)
@@ -672,12 +673,11 @@ test.describe('employee', () => {
     expect(parseFloat(style.duration)).toBeLessThan(0.05)
     expect(parseFloat(style.opacity)).toBe(1)
     // And the caption still says what is happening, which is the part a
-    // stopped animation cannot carry. Scoped by name: the search hint is a
-    // second, always-rendered status region on this page.
-    await expect(page.getByRole('status', { name: 'Loading requests list' })).toHaveAttribute(
-      'aria-busy',
-      'true',
-    )
+    // stopped animation cannot carry. Scoped to the region: the search hint
+    // is a second, always-rendered status region on this page.
+    const region = page.locator('[data-async-state="requests-list:pending"]')
+    await expect(region).toHaveAttribute('aria-busy', 'true')
+    await expect(region.getByRole('status')).toHaveText(/Loading requests list/)
 
     // And the other skeleton shape, on a phase 3 anchored block: 'field'
     // draws its pulse on `bg-field/10` rather than `bg-surface-gray-2`, so
@@ -955,7 +955,10 @@ test.describe('manager', () => {
     const style = await heldSkeletonStyle(page, 'team')
     expect(parseFloat(style.duration)).toBeLessThan(0.05)
     expect(parseFloat(style.opacity)).toBe(1)
-    await expect(page.getByRole('status')).toHaveAttribute('aria-busy', 'true')
+    await expect(page.locator('[data-async-state="team:pending"]')).toHaveAttribute(
+      'aria-busy',
+      'true',
+    )
 
     release()
     await context.close()

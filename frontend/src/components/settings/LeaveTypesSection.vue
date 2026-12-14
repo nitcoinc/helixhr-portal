@@ -166,6 +166,7 @@ async function submit() {
         </div>
         <Button
           variant="ghost"
+          :label="`Edit ${row.leave_type_name}`"
           @click="startEdit(row)"
         >
           Edit

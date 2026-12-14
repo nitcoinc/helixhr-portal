@@ -356,7 +356,7 @@ watch(
           <Button
             v-if="canEdit"
             variant="ghost"
-            :aria-label="`Close ${task.subject}`"
+            :label="`Close ${task.subject}`"
             @click="closeTask(task)"
           >
             Close

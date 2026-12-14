@@ -848,6 +848,9 @@ test.describe('documents publishing', () => {
       await editor.getByRole('button', { name: 'Upload', exact: true }).click()
       await expect(editor).toBeHidden()
       await expect(hr.getByRole('link', { name: new RegExp(title) })).toBeVisible()
+      // Every row has Edit and Delete; each says which document it acts on.
+      await expect(hr.getByRole('button', { name: `Edit ${title}` })).toHaveCount(1)
+      await expect(hr.getByRole('button', { name: `Delete ${title}` })).toHaveCount(1)
 
       await page.goto('/helixhr/documents')
       await expect(page.getByRole('tab', { name: /^Important \(\d+\)$/ })).toHaveAttribute(

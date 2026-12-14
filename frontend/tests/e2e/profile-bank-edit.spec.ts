@@ -24,6 +24,15 @@ test.describe('employee', () => {
     await expect(page.getByRole('button', { name: /Request a correction/ })).toHaveCount(0)
   })
 
+  test('a masked account number is spoken as its last four, and its bullets are hidden', async ({ page }) => {
+    await page.goto('/helixhr/profile/bank')
+    const account = page.getByTestId('profile-field-bank_ac_no')
+    // The bullets are paint; the sentence is real (visually hidden) text.
+    await expect(account.getByText('ending in 5678')).toHaveCount(1)
+    await expect(account.locator('[aria-hidden="true"]', { hasText: '••••5678' })).toHaveCount(1)
+    await expect(account.getByText('ending in 5678')).toHaveClass(/sr-only/)
+  })
+
   test('a blank passport fills in now; a wrong password is refused at its field', async ({ page }) => {
     const number = `Z${String(Date.now()).slice(-7)}`
     await page.setViewportSize({ width: 360, height: 800 })

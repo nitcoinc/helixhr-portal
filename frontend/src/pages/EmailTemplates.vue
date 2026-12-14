@@ -8,6 +8,7 @@ import AsyncState from '@/components/AsyncState.vue'
 import CelebrationEditor from '@/components/templates/CelebrationEditor.vue'
 import EmailThemeEditor from '@/components/templates/EmailThemeEditor.vue'
 import { useIsDesktop } from '@/lib/useIsDesktop'
+import { repeatSafe } from '@/lib/repeatSafe'
 
 // Plan 2026-10-02-001 U10 (R15, R18): every email the portal sends, in three
 // groups -- the shared theme, the message templates, and celebrations &
@@ -47,6 +48,10 @@ const selected = computed(() => events.value.find((e) => e.key === selectedKey.v
 const draft = reactive({ subject: '', body: '', is_enabled: true, include_logo: true })
 const errors = reactive({ subject: '', body: '', general: '' })
 const status = ref('')
+const repeatSafeStatus = repeatSafe()
+function say(text) {
+  status.value = repeatSafeStatus(text)
+}
 const preview = reactive({ html: '', subject: '', error: '' })
 
 const dirty = computed(() => {
@@ -147,7 +152,7 @@ async function save() {
     await saveResource.submit(params)
     await setup.reload()
     open(key)
-    status.value = 'Saved.'
+    say('Saved.')
   } catch (error) {
     showRefusal(error)
   }
@@ -162,7 +167,7 @@ async function reset() {
     confirmReset.value = false
     await setup.reload()
     open(key)
-    status.value = 'Back to the default wording.'
+    say('Back to the default wording.')
   } catch (error) {
     confirmReset.value = false
     errors.general = messageOf(error, 'Could not reset that. Please try again.')
@@ -189,12 +194,13 @@ async function sendTest() {
   clearMessages()
   try {
     const result = await testResource.submit(payload())
-    status.value = `Test sent to ${result.sent_to}.`
+    say(`Test sent to ${result.sent_to}.`)
   } catch (error) {
-    status.value =
+    say(
       error?.exc_type === 'RateLimitExceededError'
         ? 'Too many test emails. Wait a few minutes and try again.'
-        : `Test not sent: ${messageOf(error, 'something went wrong.')}`
+        : `Test not sent: ${messageOf(error, 'something went wrong.')}`,
+    )
   }
 }
 
@@ -241,9 +247,10 @@ const examples = computed(() => {
 async function copy(text) {
   try {
     await navigator.clipboard.writeText(text)
-    status.value = 'Example copied.'
+    say('Example copied.')
   } catch {
-    insert(text)
+    // Not spliced into the draft: nobody asked to edit it.
+    say("Couldn't copy. Select the example and copy it yourself.")
   }
 }
 
@@ -601,7 +608,7 @@ watch(
                   <Button
                     variant="ghost"
                     size="sm"
-                    :aria-label="`Copy example ${example}`"
+                    :label="`Copy example ${example}`"
                     @click="copy(example)"
                   >
                     Copy

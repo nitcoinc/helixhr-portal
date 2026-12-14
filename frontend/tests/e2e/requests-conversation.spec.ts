@@ -91,6 +91,39 @@ test('employee comments while Open, replies to Need info, and a Done request is 
   await expect(thread.getByTestId('thread-new-request')).toBeVisible()
 })
 
+test('after a reply is sent, or refused, the message box has focus and the thread stays quiet', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'employee', 'the employee side')
+  test.setTimeout(60000)
+  const name = await fileRequest('HR Letter', 'Conversation spec: focus')
+
+  await page.goto(`/helixhr/requests/${name}`)
+  const thread = page.getByTestId('request-thread')
+  const box = thread.getByTestId('thread-box')
+  await expect(thread).toBeVisible({ timeout: 10000 })
+  // The thread is not a live region: only the one sentence below is spoken.
+  await expect(thread.getByRole('list', { name: 'Conversation' })).not.toHaveAttribute('aria-live', /.*/)
+
+  await box.fill('First note.')
+  await thread.getByTestId('thread-post').click()
+  await expect(thread.getByRole('list', { name: 'Conversation' })).toContainText('First note.')
+  await expect(box).toHaveValue('')
+  await expect(box).toBeFocused()
+  await expect(page.locator('[data-toast-live="polite"]')).toHaveText('Reply sent')
+
+  // A refused post puts the cursor back too, with the text kept.
+  await page.route('**/api/method/helixhr.api.reply_to_my_request', (route) =>
+    route.fulfill({ status: 500, json: { exc_type: 'ServerError' } }),
+  )
+  await box.fill('Second note.')
+  await thread.getByTestId('thread-post').click()
+  await expect(thread.getByRole('alert')).toBeVisible()
+  await expect(box).toHaveValue('Second note.')
+  await expect(box).toBeFocused()
+  await expect(box).not.toHaveAttribute('readonly', '')
+})
+
 test('HR sees the employee by name and asks for info straight from Open', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'hr', 'the HR handler side')
   test.setTimeout(60000)

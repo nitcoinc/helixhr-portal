@@ -141,6 +141,7 @@ async function submit() {
         </div>
         <Button
           variant="ghost"
+          :label="`Edit ${row.holiday_list_name}`"
           @click="startEdit(row)"
         >
           Edit
@@ -271,6 +272,7 @@ async function submit() {
           <Button
             variant="ghost"
             theme="red"
+            :label="`Remove ${holiday.description || `holiday ${index + 1}`}`"
             @click="removeHoliday(index)"
           >
             Remove

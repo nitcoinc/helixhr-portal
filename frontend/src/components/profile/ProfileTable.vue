@@ -46,6 +46,9 @@ const emit = defineEmits(['correct'])
     <template v-else>
       <div class="surface-card elev-1 hidden overflow-hidden sm:block">
         <table class="w-full text-left text-sm">
+          <caption class="sr-only">
+            {{ table.label }}
+          </caption>
           <thead class="border-b border-outline-gray-1 text-ink-gray-6">
             <tr>
               <th

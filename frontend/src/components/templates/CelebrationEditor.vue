@@ -414,6 +414,7 @@ defineExpose({ setup })
               </span>
               <Button
                 variant="ghost"
+                :label="`Remove ${person.employee_name}`"
                 @click="removeRecipient(person)"
               >
                 Remove

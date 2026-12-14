@@ -114,6 +114,7 @@ async function submit() {
         </div>
         <Button
           variant="ghost"
+          :label="`Edit ${category.category_name}`"
           @click="startEdit(category)"
         >
           Edit

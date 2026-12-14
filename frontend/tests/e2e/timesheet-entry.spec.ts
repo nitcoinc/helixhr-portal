@@ -201,7 +201,7 @@ test.describe.serial('timesheet entry', () => {
     // width, and only one of them is displayed.
     const dayList = page.getByTestId('week-days')
     await dayList.getByRole('button', { name: /Add time to Mon/ }).click()
-    await dayList.getByLabel(/^Project for row/).selectOption({ label: PROJECT_NAME })
+    await dayList.getByLabel(/^Project, row/).selectOption({ label: PROJECT_NAME })
     const hours = dayList.getByLabel(new RegExp(`^Hours on ${PROJECT_NAME}$`))
     await hours.fill('4')
     await hours.blur()
@@ -372,7 +372,7 @@ test.describe.serial('timesheet entry', () => {
     // Monday already books this project (from the first test); give that
     // day's row its own note.
     await page.getByRole('tab', { name: /^Mon / }).click()
-    const note = dayList.getByLabel(/^Note for row/)
+    const note = dayList.getByLabel(/^Note, row/)
     await note.fill("Monday's own note")
     await note.blur()
 
@@ -382,9 +382,9 @@ test.describe.serial('timesheet entry', () => {
     // note silently overwriting, or being overwritten by, the other's.
     await page.getByRole('tab', { name: /^Wed / }).click()
     await dayList.getByRole('button', { name: /Add time to Wed/ }).click()
-    await dayList.getByLabel(/^Project for row/).selectOption({ label: PROJECT_NAME })
+    await dayList.getByLabel(/^Project, row/).selectOption({ label: PROJECT_NAME })
     await dayList.getByLabel(new RegExp(`^Hours on ${PROJECT_NAME}$`)).fill('2')
-    const wedNote = dayList.getByLabel(/^Note for row/)
+    const wedNote = dayList.getByLabel(/^Note, row/)
     await wedNote.fill("Wednesday's different note")
     await wedNote.blur()
 
@@ -402,9 +402,9 @@ test.describe.serial('timesheet entry', () => {
     // each day still carries its own note rather than the other's (R11).
     await page.reload()
     await page.getByRole('tab', { name: /^Mon / }).click()
-    await expect(dayList.getByLabel(/^Note for row/)).toHaveValue("Monday's own note")
+    await expect(dayList.getByLabel(/^Note, row/)).toHaveValue("Monday's own note")
     await page.getByRole('tab', { name: /^Wed / }).click()
-    await expect(dayList.getByLabel(/^Note for row/)).toHaveValue("Wednesday's different note")
+    await expect(dayList.getByLabel(/^Note, row/)).toHaveValue("Wednesday's different note")
 
     // Thursday has nothing yet, so the nearest booked day before it --
     // Wednesday -- offers "Copy them". Accepting it must bring Wednesday's
@@ -413,15 +413,15 @@ test.describe.serial('timesheet entry', () => {
     // accident rather than by day).
     await page.getByRole('tab', { name: /^Thu / }).click()
     await page.getByRole('button', { name: 'Copy them' }).click()
-    await expect(dayList.getByLabel(/^Note for row/)).toHaveValue("Wednesday's different note")
+    await expect(dayList.getByLabel(/^Note, row/)).toHaveValue("Wednesday's different note")
 
     // Clearing a note saves as empty, not as whatever was there before.
-    await dayList.getByLabel(/^Note for row/).fill('')
+    await dayList.getByLabel(/^Note, row/).fill('')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Saved just now')).toBeVisible({ timeout: 10000 })
     await page.reload()
     await page.getByRole('tab', { name: /^Thu / }).click()
-    await expect(dayList.getByLabel(/^Note for row/)).toHaveValue('')
+    await expect(dayList.getByLabel(/^Note, row/)).toHaveValue('')
 
     await context.close()
   })
@@ -492,7 +492,7 @@ test.describe.serial('timesheet entry', () => {
     const grid = page.getByTestId('week-grid')
     await grid.getByRole('button', { name: '+ Add a project row' }).click()
 
-    const picker = grid.getByRole('combobox', { name: /^Project for row/ }).last()
+    const picker = grid.getByRole('combobox', { name: /^Project, row/ }).last()
     await expect(picker).toBeVisible()
     await expect(picker.locator('option:checked')).toHaveText('Choose a project')
     await expect(picker).toHaveCSS('border-style', 'solid')
@@ -502,7 +502,7 @@ test.describe.serial('timesheet entry', () => {
     await expect(grid.getByTestId('start-here').last()).toHaveText(
       'Start here: choose a project, then enter hours.',
     )
-    const task = grid.getByRole('combobox', { name: /^Task for row/ }).last()
+    const task = grid.getByRole('combobox', { name: /^Task, row/ }).last()
     await expect(task).toBeDisabled()
 
     await picker.selectOption({ label: PROJECT_NAME })
@@ -526,7 +526,7 @@ test.describe.serial('timesheet entry', () => {
     await expect(empty).toBeVisible()
     await expect(empty).toContainText("You're not on any project yet")
     await expect(empty.getByRole('link', { name: 'Ask HR' })).toBeVisible()
-    await expect(page.getByRole('combobox', { name: /^Project for row/ })).toHaveCount(0)
+    await expect(page.getByRole('combobox', { name: /^Project, row/ })).toHaveCount(0)
     await context.close()
   })
   // Plan 2026-10-05-001 U5 (R1, R3, R4). The month overview opens the week

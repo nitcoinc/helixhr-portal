@@ -15,7 +15,8 @@ import { attachToRequestReply } from '@/lib/api'
 import { formatDate } from '@/lib/dates'
 import { focusNear } from '@/lib/focus'
 import { useIsDesktop } from '@/lib/useIsDesktop'
-import { CORRECTABLE_FIELDS, spokenValue } from '@/lib/profileCorrection'
+import { CORRECTABLE_FIELDS } from '@/lib/profileCorrection'
+import MaskedValue from '@/components/MaskedValue.vue'
 import { notify } from '@/lib/notify'
 import { slaOverLabel } from '@/lib/requests'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
@@ -103,6 +104,16 @@ const work = createResource({
 // state at that moment, so the rerun asks the newest question.
 let workInflight = null
 let workAgain = false
+const thread = ref(null)
+
+async function afterPosted() {
+  await Promise.allSettled([workDetail.fetch(), loadWork()])
+  // The detail region shows its skeleton while it reloads, so the box the
+  // reply was typed in is gone; the new one takes focus once it is back.
+  await nextTick()
+  thread.value?.focusBox()
+}
+
 function loadWork() {
   if (workInflight) {
     workAgain = true
@@ -676,10 +687,10 @@ const workTimeline = computed(() => {
             data-testid="request-correction"
           >
             New {{ CORRECTABLE_FIELDS[workSelected.correction_field] || workSelected.correction_field }}:
-            <span
+            <MaskedValue
               class="tabular text-ink-gray-9"
-              :aria-label="spokenValue(workSelected.correction_proposed_masked || '')"
-            >{{ workSelected.correction_proposed_masked }}</span>
+              :value="workSelected.correction_proposed_masked || ''"
+            />
             <template v-if="workSelected.profile_change_count > 1">
               and <span class="tabular">{{ workSelected.profile_change_count - 1 }}</span> more
             </template>
@@ -728,6 +739,7 @@ const workTimeline = computed(() => {
           <!-- Plan 2026-10-15-003 KTD8: the shared thread; the handler's
                box shows only when `comment_on_request` would accept it. -->
           <RequestThread
+            ref="thread"
             class="mt-4 border-t border-outline-gray-1 pt-4"
             :entries="workSelected.thread || []"
             :can-comment="!!workSelected.can_comment"
@@ -740,7 +752,7 @@ const workTimeline = computed(() => {
             :assigns-on-wait="workSelected.status === 'Open'"
             :milestones="workTimeline"
             mode="handler"
-            @posted="workDetail.fetch(); loadWork()"
+            @posted="afterPosted"
             @refetch="workDetail.fetch()"
           />
 

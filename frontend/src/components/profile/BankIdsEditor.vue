@@ -2,7 +2,8 @@
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { Button } from 'frappe-ui'
 import { submitProfileChanges } from '@/lib/api'
-import { formatProfileValue, spokenValue } from '@/lib/profileCorrection'
+import { formatProfileValue } from '@/lib/profileCorrection'
+import MaskedValue from '@/components/MaskedValue.vue'
 import {
   entryErrors,
   initialForm,
@@ -269,10 +270,10 @@ onMounted(() => {
           <template v-if="locked.has(field.fieldname)">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="text-sm text-ink-gray-6">{{ field.label }}</span>
-              <span
+              <MaskedValue
                 class="text-ink-gray-9"
-                :aria-label="field.masked ? spokenValue(formatProfileValue(field.value)) : undefined"
-              >{{ formatProfileValue(field.value) }}</span>
+                :value="formatProfileValue(field.value)"
+              />
             </div>
             <p
               class="text-sm text-ink-gray-6"
@@ -329,7 +330,7 @@ onMounted(() => {
               :id="`bank-edit-${field.fieldname}-hint`"
               class="text-sm text-ink-gray-5"
             >
-              On file: <span :aria-label="spokenValue(field.value)">{{ field.value }}</span>
+              On file: <MaskedValue :value="field.value" />
             </p>
             <div v-if="field.masked && form[field.fieldname].value">
               <label

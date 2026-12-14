@@ -446,3 +446,25 @@ test('U11: a column select-all saves every row in its family', async ({ page, ba
     await api.dispose()
   }
 })
+
+test('Leave types and Holiday lists: repeated Edit and Remove buttons say which row they act on', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'hr', 'settings is an HR-only screen')
+
+  await page.goto('/helixhr/settings')
+  await page.getByTestId('settings-tab-leave-types').click()
+  const row = page.getByTestId('settings-leave-type-row').first()
+  const rowName = (await row.locator('p').first().textContent())?.trim() as string
+  await expect(page.getByRole('button', { name: `Edit ${rowName}`, exact: true })).toHaveCount(1)
+  // The visible word is still the one the button was labelled with.
+  await expect(row.getByRole('button', { name: `Edit ${rowName}` })).toHaveText('Edit')
+
+  await page.getByTestId('settings-tab-holiday-lists').click()
+  await page.getByRole('button', { name: 'New holiday list' }).click()
+  const form = page.getByTestId('settings-holiday-list-form')
+  await form.getByRole('button', { name: 'Add holiday' }).click()
+  await form.getByRole('button', { name: 'Add holiday' }).click()
+  await expect(form.getByRole('button', { name: 'Remove holiday 1' })).toHaveCount(1)
+  await expect(form.getByRole('button', { name: 'Remove holiday 2' })).toHaveCount(1)
+})

@@ -10,6 +10,7 @@ import {
 } from 'reka-ui'
 import Icon from '@/components/Icon.vue'
 import { dismiss, toasts } from '@/lib/notify'
+import { repeatSafe } from '@/lib/repeatSafe'
 
 // Plan 2026-10-17-001 U14 (R18, KTD1, KTD4). Renders the `lib/notify.js`
 // queue on reka-ui's Toast primitives. Never imported statically: AppShell
@@ -52,12 +53,15 @@ const ready = ref(false)
 /** The message each live region currently holds, by tone. */
 const spoken = reactive({ success: null, error: null })
 const announced = new Set()
+// Two "Saved." in a row must not be the same text to the region holding them.
+const line = { success: repeatSafe(), error: repeatSafe() }
 
 function announcePending() {
   for (const toast of toasts) {
     if (announced.has(toast.id)) continue
     announced.add(toast.id)
-    spoken[toast.tone] = toast
+    const text = [toast.text, toast.detail].filter(Boolean).join(' ')
+    spoken[toast.tone] = { id: toast.id, text: line[toast.tone](text) }
   }
 }
 
@@ -156,7 +160,7 @@ onBeforeUnmount(unwatchLayout)
           v-if="ready && spoken.success"
           :key="spoken.success.id"
         >
-          {{ spoken.success.text }} {{ spoken.success.detail }}
+          {{ spoken.success.text }}
         </p>
       </div>
       <div
@@ -169,7 +173,7 @@ onBeforeUnmount(unwatchLayout)
           v-if="ready && spoken.error"
           :key="spoken.error.id"
         >
-          {{ spoken.error.text }} {{ spoken.error.detail }}
+          {{ spoken.error.text }}
         </p>
       </div>
 

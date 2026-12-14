@@ -1,7 +1,8 @@
 <script setup>
 import { computed } from 'vue'
 import { isCalendarDate, today } from '@/lib/dates'
-import { NOT_RECORDED, formatProfileValue, spokenValue } from '@/lib/profileCorrection'
+import { NOT_RECORDED, formatProfileValue } from '@/lib/profileCorrection'
+import MaskedValue from '@/components/MaskedValue.vue'
 
 // Plan 2026-09-29-001 U5. One Profile tab's fields, as label/value rows.
 //
@@ -101,13 +102,11 @@ function correct(run) {
         >
           <span class="text-sm text-ink-gray-6">{{ field.label }}</span>
           <span class="flex min-w-0 items-center gap-3">
-            <span
+            <MaskedValue
               class="min-w-0 break-words text-right"
               :class="display(field) === NOT_RECORDED ? 'text-ink-gray-5' : 'text-ink-gray-9'"
-              :aria-label="field.masked ? spokenValue(display(field)) : undefined"
-            >
-              {{ display(field) }}
-            </span>
+              :value="display(field)"
+            />
             <span
               v-if="isExpired(field)"
               class="rounded-full bg-surface-red-2 px-2 py-0.5 text-xs font-medium text-ink-red-4"

@@ -152,6 +152,9 @@ async function apply() {
             <!-- Wide screens. -->
             <div class="surface-card elev-1 hidden overflow-x-auto sm:block">
               <table class="w-full text-sm">
+                <caption class="sr-only">
+                  Approver changes
+                </caption>
                 <thead class="text-left text-ink-gray-6">
                   <tr class="border-b border-outline-gray-1">
                     <th

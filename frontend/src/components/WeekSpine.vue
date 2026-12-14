@@ -5,7 +5,6 @@ import { ATTENDANCE_LABEL, barHeight } from '@/lib/week'
 
 const props = defineProps({
   week: { type: Object, default: null },
-  loading: { type: Boolean, default: false },
 })
 
 // The words come from lib/week.js so a green marker means the same thing here
@@ -74,19 +73,7 @@ function dayLabel(day) {
     class="elev-2 overflow-hidden rounded-xl bg-field"
     aria-label="This week"
   >
-    <div
-      v-if="loading"
-      class="flex gap-1 p-3"
-      aria-busy="true"
-    >
-      <div
-        v-for="n in 7"
-        :key="n"
-        class="h-20 flex-1 animate-pulse rounded-lg bg-white/10"
-      />
-    </div>
-
-    <div v-else-if="week">
+    <div v-if="week">
       <div class="grid grid-cols-7">
         <!-- Seven equal cells, never a scroller: the whole point of the spine
              is that the week is graspable in one look, including at 360px. -->

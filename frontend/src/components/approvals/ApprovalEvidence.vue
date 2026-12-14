@@ -350,6 +350,9 @@ const reasonPlaceholder = computed(() =>
         class="mt-4 overflow-x-auto"
       >
         <table class="w-full min-w-[34rem] text-sm">
+          <caption class="sr-only">
+            Hours by project and day
+          </caption>
           <thead>
             <tr class="border-b border-outline-gray-2">
               <th
@@ -364,7 +367,8 @@ const reasonPlaceholder = computed(() =>
                 scope="col"
                 class="label py-2 text-right"
               >
-                {{ DAY_LETTERS[index] }}
+                <span aria-hidden="true">{{ DAY_LETTERS[index] }}</span>
+                <span class="sr-only">{{ formatDate(day.date) }}</span>
               </th>
               <th
                 scope="col"

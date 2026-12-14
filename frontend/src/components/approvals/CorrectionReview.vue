@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { Button } from 'frappe-ui'
 import { call } from '@/lib/api'
-import { spokenValue } from '@/lib/profileCorrection'
+import MaskedValue from '@/components/MaskedValue.vue'
 
 // Plan 2026-10-02-001 U14 (R28). HR's half of a profile correction: the
 // field, masked current -> masked proposed, the proof, and a logged Reveal.
@@ -102,9 +102,8 @@ onBeforeUnmount(hideAll)
             <dd
               class="tabular text-ink-gray-9"
               data-testid="correction-current"
-              :aria-label="spokenValue(row.current_masked || 'Not recorded')"
             >
-              {{ row.current_masked || 'Not recorded' }}
+              <MaskedValue :value="row.current_masked || 'Not recorded'" />
             </dd>
           </div>
           <div class="flex justify-between gap-3">
@@ -117,10 +116,10 @@ onBeforeUnmount(hideAll)
               aria-live="polite"
             >
               <span v-if="revealed[keyOf(row)]">{{ revealed[keyOf(row)] }}</span>
-              <span
+              <MaskedValue
                 v-else
-                :aria-label="spokenValue(row.proposed_masked)"
-              >{{ row.proposed_masked }}</span>
+                :value="row.proposed_masked"
+              />
             </dd>
           </div>
         </dl>
@@ -133,7 +132,7 @@ onBeforeUnmount(hideAll)
           <Button
             v-if="revealed[keyOf(row)]"
             variant="subtle"
-            :aria-label="`Hide ${row.label}`"
+            :label="`Hide ${row.label}`"
             @click="hide(row)"
           >
             Hide
@@ -162,7 +161,7 @@ onBeforeUnmount(hideAll)
           <Button
             v-else
             variant="outline"
-            :aria-label="`Reveal ${row.label}`"
+            :label="`Reveal ${row.label}`"
             @click="confirming = keyOf(row)"
           >
             Reveal

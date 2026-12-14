@@ -392,7 +392,7 @@ async function confirmDelete() {
                 >
                   <Button
                     variant="ghost"
-                    :aria-label="`Edit ${row.title}`"
+                    :label="`Edit ${row.title}`"
                     @click="openEditor(row)"
                   >
                     Edit
@@ -400,7 +400,7 @@ async function confirmDelete() {
                   <Button
                     variant="ghost"
                     theme="red"
-                    :aria-label="`Delete ${row.title}`"
+                    :label="`Delete ${row.title}`"
                     @click="(deleteError = ''), (pendingDelete = row)"
                   >
                     Delete
