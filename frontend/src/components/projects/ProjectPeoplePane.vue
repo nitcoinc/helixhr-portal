@@ -18,6 +18,7 @@ import SearchField from '@/components/SearchField.vue'
 import { listWords } from '@/lib/projects'
 import { useSheetClose } from '@/lib/useSheetClose'
 import { useProjectPane } from '@/lib/useProjectPane'
+import { toPlainError } from '@/lib/errorMap'
 
 const props = defineProps({
   project: { type: String, required: true },
@@ -80,7 +81,7 @@ async function removeMember(member) {
     )
   } catch (error) {
     if (props.project !== project) return
-    memberError.value = error?.messages?.[0] || 'Could not remove that person. Please try again.'
+    memberError.value = toPlainError(error, 'Could not remove that person. Please try again.')
   }
 }
 
@@ -170,7 +171,7 @@ async function applyOpenToAll() {
   } catch (error) {
     if (props.project !== project) return
     const message =
-      error?.messages?.[0] || `Could not change that. The project is still ${props.openToAll ? 'open to everyone' : 'members only'}.`
+      toPlainError(error, `Could not change that. The project is still ${props.openToAll ? 'open to everyone' : 'members only'}.`)
     // Closed while it saved: say it on the pane instead.
     if (dialogOpen.value) dialogError.value = message
     else openError.value = message

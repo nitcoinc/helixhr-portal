@@ -104,7 +104,30 @@ def ensure_test_company():
 			ignore_permissions=True
 		)
 	create_test_company(TEST_COMPANY, "TC")
+	ensure_test_currency_exchange()
 	return TEST_COMPANY
+
+
+def ensure_test_currency_exchange():
+	"""The test companies are USD on a site whose default currency is INR, and
+	a new Timesheet takes the site default. ERPNext v16.62 refuses to submit a
+	Timesheet whose currency differs from its company's without a Currency
+	Exchange record, and `update_cost` converts the activity cost the same
+	way. A rate of 1 is the record its own error message asks for; the tests
+	book hours, never money."""
+	if frappe.db.exists("Currency Exchange", {"from_currency": "INR", "to_currency": "USD"}):
+		return
+	frappe.get_doc(
+		{
+			"doctype": "Currency Exchange",
+			"date": "2000-01-01",
+			"from_currency": "INR",
+			"to_currency": "USD",
+			"exchange_rate": 1,
+			"for_buying": 1,
+			"for_selling": 1,
+		}
+	).insert(ignore_permissions=True)
 
 
 def ensure_holiday_list_assignment(company):
@@ -2638,6 +2661,8 @@ TEAM_REPORT_NUMBER = "P3U7-TEAM-REPORT"
 TEAM_REPORT_LEAVE_NAME = "_TEST-P3U7-TEAM-LEAVE"
 TEAM_REPORT_NAME = "Team Member"
 TEAM_REPORT_LEAVE_TYPE = "Casual Leave"
+TEAM_REPORT_PROJECT = "_Test Team Names Rollout"
+TEAM_REPORT_TASK = "Wire the pilot"
 
 
 @frappe.whitelist()
@@ -2712,16 +2737,56 @@ def ensure_team_week_fixtures():
 		leave.name = TEAM_REPORT_LEAVE_NAME
 		leave.db_insert()
 
+	_ensure_team_report_week(report, company, monday)
+
 	frappe.db.commit()  # nosemgrep -- test fixture, as in setup_playwright_fixtures
 	return {
 		"manager": manager_name,
 		"report": report,
 		"report_name": TEAM_REPORT_NAME,
+		"project_name": TEAM_REPORT_PROJECT,
+		"task_subject": TEAM_REPORT_TASK,
 		"leave": TEAM_REPORT_LEAVE_NAME,
 		"leave_type": TEAM_REPORT_LEAVE_TYPE,
 		"from_date": from_date,
 		"to_date": to_date,
 	}
+
+
+def _ensure_team_report_week(report, company, monday):
+	"""A week waiting for approval on a named project and task, for the Team
+	drawer's e2e: the manager must read the names, not `PROJ-` / `TASK-` ids.
+	Planted straight into the tables (the read path is what is under test)
+	and re-created per week, so a run next week finds it too."""
+	from datetime import datetime
+
+	project = make_test_project(company, TEAM_REPORT_PROJECT)
+	task = frappe.db.get_value("Task", {"project": project, "subject": TEAM_REPORT_TASK}) or (
+		frappe.get_doc({"doctype": "Task", "project": project, "subject": TEAM_REPORT_TASK})
+		.insert(ignore_permissions=True)
+		.name
+	)
+	if frappe.db.exists("Timesheet", {"employee": report, "start_date": str(monday), "docstatus": 0}):
+		return
+	doc = frappe.get_doc(
+		{
+			"doctype": "Timesheet",
+			"employee": report,
+			"company": company,
+			"time_logs": [
+				{
+					"project": project,
+					"task": task,
+					"activity_type": "General",
+					"from_time": datetime.strptime(f"{monday} 09:00:00", "%Y-%m-%d %H:%M:%S"),
+					"to_time": datetime.strptime(f"{monday} 12:00:00", "%Y-%m-%d %H:%M:%S"),
+					"hours": 3,
+				}
+			],
+		}
+	)
+	doc.insert(ignore_permissions=True)
+	frappe.db.set_value("Timesheet", doc.name, "workflow_state", "Pending Approval")
 
 
 def leaving_employee_fixture():
@@ -2871,3 +2936,14 @@ def clock_at(instant):
 		side_effect=lambda zone: instant.astimezone(ZoneInfo(zone)),
 	):
 		yield
+
+
+def apply_timesheet_workflow(name, action):
+	"""Run a Timesheet workflow action the way the portal does: Timesheet
+	permission checked, ERPNext's project/task probe skipped. A raw
+	`apply_workflow` as a plain employee or manager is refused by that probe
+	since ERPNext v16.60 (see `helixhr.api._timesheet_step`)."""
+	from helixhr.api import _timesheet_workflow
+
+	return _timesheet_workflow(frappe.get_doc("Timesheet", name), action)
+

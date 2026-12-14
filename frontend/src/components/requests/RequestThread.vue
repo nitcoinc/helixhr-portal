@@ -8,6 +8,7 @@ import { formatDateTime } from '@/lib/dates'
 import { Button } from 'frappe-ui'
 import { notify } from '@/lib/notify'
 import Icon from '@/components/Icon.vue'
+import { toPlainError } from '@/lib/errorMap'
 
 const props = defineProps({
   /** Thread entries: [{author, message, on, kind}, ...] */
@@ -157,7 +158,7 @@ async function sendNote() {
     emit('posted')
     notify.success(isEmployee.value ? 'Reply sent' : 'Comment sent')
   } catch (failure) {
-    postError.value = failure?.messages?.[0] || "That didn't send. Try again."
+    postError.value = toPlainError(failure, "That didn't send. Try again.")
   } finally {
     posting.value = false
     await returnFocus()
@@ -193,7 +194,7 @@ async function sendAndWait() {
     emit('posted')
     notify.success('Sent. Waiting for a reply')
   } catch (failure) {
-    postError.value = failure?.messages?.[0] || "That didn't send. Try again."
+    postError.value = toPlainError(failure, "That didn't send. Try again.")
     waitRefused.value = true
     emit('refetch')
   } finally {

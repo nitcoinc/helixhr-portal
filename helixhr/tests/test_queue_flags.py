@@ -22,6 +22,7 @@ from helixhr.tests.test_api_timesheet import make_test_project
 from helixhr.tests.utils import (
 	EMPLOYEE_USER,
 	MANAGER_USER,
+	apply_timesheet_workflow,
 	ensure_leave_allocation,
 	ensure_leave_approver_role,
 	make_test_employee_and_manager,
@@ -128,10 +129,10 @@ class TestQueueFlags(IntegrationTestCase):
 		]
 		name = save_my_week(str(self.monday), json.dumps(rows))
 		if state != "Draft":
-			apply_workflow({"doctype": "Timesheet", "name": name}, "Submit")
+			apply_timesheet_workflow(name, "Submit")
 			if state == "Approved":
 				frappe.set_user(self.manager_user)
-				apply_workflow({"doctype": "Timesheet", "name": name}, "Approve")
+				apply_timesheet_workflow(name, "Approve")
 				frappe.set_user(user)
 		return name
 
@@ -290,8 +291,8 @@ class TestQueueFlags(IntegrationTestCase):
 			expected_state="Pending Approval",
 		)
 		frappe.set_user(EMPLOYEE_USER)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Edit")
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Submit")
+		apply_timesheet_workflow(name, "Edit")
+		apply_timesheet_workflow(name, "Submit")
 		frappe.set_user(self.manager_user)
 
 		row = self._timesheet_row(self._queue(), name)

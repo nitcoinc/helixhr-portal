@@ -171,8 +171,8 @@ export const FALLBACK_ERROR = 'Something went wrong. Please try again.'
 
 const WARNING = /^\s*warning\b/i
 
-/** Map a raw Frappe error (an Error thrown by apiRequest, with `.messages`
- * and/or `.message`) to one plain sentence.
+/** The one plain sentence for a raw Frappe error (an Error thrown by
+ * apiRequest, with `.messages` and/or `.message`), for every portal action.
  *
  * `.messages` holds every message of the request in order, and frappe-ui
  * drops each one's indicator on the way. A `frappe.throw` ends the request,
@@ -180,13 +180,22 @@ const WARNING = /^\s*warning\b/i
  * HRMS's "Warning: Insufficient leave balance" is one of those, and it comes
  * first on every request for a leave type that allows a negative balance --
  * reading `messages[0]` showed it in place of the real refusal (plan
- * 2026-11-06-001). Warnings only speak when nothing else did. */
-export function toPlainLeaveError(error) {
+ * 2026-11-06-001). Warnings only speak when nothing else did. No leave
+ * patterns here: ERPNext's timesheet "overlaps with" would read as a leave
+ * clash. `fallback` is what the action says when the failure carries no
+ * sentence of its own: every server answer carries `.messages`, so an error
+ * without them is a network drop or a gateway page, and its `.message` is
+ * JavaScript's wording, not ours. */
+export function toPlainError(error, fallback = FALLBACK_ERROR) {
   const messages = (error?.messages ?? []).map(toPlainMessage).filter(Boolean)
   const refusals = messages.filter((m) => !WARNING.test(m))
   const chosen = refusals.at(-1) ?? messages.at(-1)
   // `<b>X</b>.` strips to "X ." -- close the gap before punctuation.
-  const raw = (chosen ?? toPlainMessage(error?.message ?? error ?? '')).replace(/\s+([.,;:])/g, '$1')
+  return (chosen ?? toPlainMessage(typeof error === 'string' ? error : '')).replace(/\s+([.,;:])/g, '$1') || fallback
+}
+
+export function toPlainLeaveError(error) {
+  const raw = toPlainError(error, '') || toPlainMessage(error?.message ?? '')
   for (const { test, message } of PATTERNS) {
     const match = raw.match(test)
     if (match) return message(match)

@@ -424,7 +424,7 @@ class TestTeamTimesheets(IntegrationTestCase):
 		frappe.db.set_value("Employee", name, "reports_to", self.manager_name)
 		return name
 
-	def _seed_week(self, employee, hours, state, suffix):
+	def _seed_week(self, employee, hours, state, suffix, task=None):
 		"""One Timesheet week for `employee`, planted straight into the
 		tables -- the read projection's assertions are about the columns, not
 		about the write path (the write path has suites of its own)."""
@@ -438,6 +438,7 @@ class TestTeamTimesheets(IntegrationTestCase):
 				"time_logs": [
 					{
 						"project": self.project,
+						"task": task,
 						"activity_type": "General",
 						"from_time": datetime.strptime(f"{self.monday} 09:00:00", "%Y-%m-%d %H:%M:%S"),
 						"to_time": datetime.strptime(f"{self.monday} 13:00:00", "%Y-%m-%d %H:%M:%S"),
@@ -533,9 +534,53 @@ class TestTeamTimesheets(IntegrationTestCase):
 
 		member = get_team_member_week(self.employee_name, str(self.monday))
 		row_keys = set(member["timesheet"]["rows"][0])
-		self.assertEqual(row_keys, {"project", "task", "hours", "note", "date"})
+		self.assertEqual(
+			row_keys, {"project", "project_name", "task", "task_subject", "hours", "note", "date"}
+		)
 		self.assertNotIn("costing_amount", str(payload))
 		self.assertNotIn("billing_amount", str(payload))
+
+	def _named_task(self, subject="Wire the pilot"):
+		frappe.set_user("Administrator")
+		task = frappe.get_doc({"doctype": "Task", "subject": subject, "project": self.project}).insert(
+			ignore_permissions=True
+		)
+		frappe.set_user(MANAGER_USER)
+		return task.name
+
+	def test_the_week_list_names_each_project_in_the_split(self):
+		frappe.db.set_value("Project", self.project, "project_name", "Acme rollout")
+		self._seed_week(self.employee_name, 4, "Pending Approval", "n")
+
+		split = self._row(self._team(self.monday), self.employee_name)["projects"]
+		self.assertEqual(split, [{"project": self.project, "project_name": "Acme rollout", "hours": 4}])
+
+	def test_the_drawer_rows_carry_project_name_and_task_subject(self):
+		frappe.db.set_value("Project", self.project, "project_name", "Acme rollout")
+		task = self._named_task()
+		self._seed_week(self.employee_name, 3, "Pending Approval", "d", task=task)
+
+		member = get_team_member_week(self.employee_name, str(self.monday))
+		row = member["timesheet"]["rows"][0]
+		self.assertEqual((row["project_name"], row["task_subject"]), ("Acme rollout", "Wire the pilot"))
+		self.assertEqual(row["project"], self.project)
+		self.assertEqual(member["timesheet"]["projects"][0]["project_name"], "Acme rollout")
+
+	def test_a_row_with_no_task_has_no_task_subject(self):
+		self._seed_week(self.employee_name, 3, "Pending Approval", "nt")
+
+		row = get_team_member_week(self.employee_name, str(self.monday))["timesheet"]["rows"][0]
+		self.assertIsNone(row["task"])
+		self.assertIsNone(row["task_subject"])
+
+	def test_a_project_without_a_name_falls_back_to_its_id(self):
+		frappe.db.set_value("Project", self.project, "project_name", "")
+		self._seed_week(self.employee_name, 3, "Pending Approval", "fb")
+
+		split = self._row(self._team(self.monday), self.employee_name)["projects"]
+		self.assertEqual(split[0]["project_name"], self.project)
+		row = get_team_member_week(self.employee_name, str(self.monday))["timesheet"]["rows"][0]
+		self.assertEqual(row["project_name"], self.project)
 
 	def test_a_week_with_an_open_change_request_shows_it(self):
 		from helixhr.api import raise_timesheet_change

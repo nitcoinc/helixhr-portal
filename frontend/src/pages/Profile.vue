@@ -14,6 +14,7 @@ import { correctionDraft } from '@/lib/profileCorrection'
 import MaskedValue from '@/components/MaskedValue.vue'
 import { PHOTO_ACCEPT, PHOTO_MAX_MB, photoRefusal } from '@/lib/profilePhoto'
 import { setMyPhoto } from '@/lib/session'
+import { toPlainError } from '@/lib/errorMap'
 
 // Plan 2026-09-29-001 U5. Everything HR holds about the employee, in five
 // addressable tabs, so a wrong date of birth is found here rather than in
@@ -140,7 +141,7 @@ async function onPhotoChange(event) {
     const result = await uploadMyPhoto(file)
     setPhoto(result?.photo_url)
   } catch (error) {
-    photoError.value = error?.messages?.[0] || 'Your photo could not be saved. Try again.'
+    photoError.value = toPlainError(error, 'Your photo could not be saved. Try again.')
   } finally {
     photoBusy.value = false
   }
@@ -158,7 +159,7 @@ async function doRemovePhoto() {
     setPhoto(null)
     confirmingRemove.value = false
   } catch (error) {
-    photoError.value = error?.messages?.[0] || 'Your photo could not be removed. Try again.'
+    photoError.value = toPlainError(error, 'Your photo could not be removed. Try again.')
   }
 }
 
@@ -261,7 +262,7 @@ async function saveChanges() {
     profile.reload()
   } catch (error) {
     // P2-R25: a failed save keeps every value the person typed.
-    saveError.value = error?.messages?.[0] || 'Could not save that. Please try again.'
+    saveError.value = toPlainError(error, 'Could not save that. Please try again.')
   }
 }
 </script>

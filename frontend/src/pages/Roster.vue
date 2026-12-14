@@ -26,7 +26,7 @@ import {
   withDayOps,
 } from '@/lib/rosterRequests'
 import { opDate } from '@/lib/rosterDraft'
-import { FALLBACK_ERROR, toPlainMessage } from '@/lib/errorMap'
+import { toPlainError } from '@/lib/errorMap'
 import { notify } from '@/lib/notify'
 import { serialReload } from '@/lib/serialReload'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
@@ -279,7 +279,7 @@ const submitting = ref(false)
 const submitError = ref('')
 
 function plainError(e) {
-  return toPlainMessage(e?.messages?.[0] ?? e?.message) || FALLBACK_ERROR
+  return toPlainError(e)
 }
 
 /** Replace the draft with `build(ops)`. Saves run one at a time, each

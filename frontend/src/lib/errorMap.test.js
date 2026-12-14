@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { FALLBACK_ERROR, toPlainLeaveError, toPlainMessage } from './errorMap'
+import { FALLBACK_ERROR, toPlainError, toPlainLeaveError, toPlainMessage } from './errorMap'
 
 function err(message) {
   return { messages: [message] }
@@ -261,5 +261,60 @@ describe('the balance warning never hides the real refusal', () => {
   it('falls back to the error message when there are no messages', () => {
     expect(toPlainLeaveError({ messages: [], message: 'Some error' })).toBe('Some error')
     expect(toPlainLeaveError(null)).toBe(FALLBACK_ERROR)
+  })
+})
+
+describe('toPlainError', () => {
+  it('shows the last refusal, not an earlier warning', () => {
+    expect(toPlainError({ messages: ['Warning: low balance', 'You cannot do X.'] })).toBe(
+      'You cannot do X.',
+    )
+  })
+
+  it('shows the warning when nothing else was said', () => {
+    expect(toPlainError({ messages: ['Warning: low balance'] })).toBe('Warning: low balance')
+  })
+
+  it('reads a plain string, tags stripped', () => {
+    expect(toPlainError('<b>Bad</b>.', 'Could not save that.')).toBe('Bad.')
+  })
+
+  it('keeps the caller\'s fallback when a network drop carries only JavaScript\'s own message', () => {
+    expect(toPlainError(new TypeError('Failed to fetch'), 'Could not save that.')).toBe(
+      'Could not save that.',
+    )
+    expect(toPlainError({ messages: [], message: 'Some error' }, 'Could not save that.')).toBe(
+      'Could not save that.',
+    )
+  })
+
+  it('returns the caller\'s fallback for nothing at all', () => {
+    expect(toPlainError(null, 'Could not save that.')).toBe('Could not save that.')
+    expect(toPlainError({}, 'Could not save that.')).toBe('Could not save that.')
+  })
+
+  it('uses the shared fallback when the caller gives none', () => {
+    expect(toPlainError(undefined)).toBe(FALLBACK_ERROR)
+  })
+
+  it('joins a table-shaped message into sentences', () => {
+    expect(
+      toPlainError({
+        messages: [
+          [
+            ['3 September', 'Holiday', 'Skip'],
+            ['4 September', 'Weekly off', 'Skip'],
+          ],
+        ],
+      }),
+    ).toBe('3 September · Holiday · Skip. 4 September · Weekly off · Skip')
+  })
+
+  it('does not rewrite a timesheet overlap into a leave sentence', () => {
+    const overlap = 'Row 1: From Time and To Time of TS-0001 overlaps with Row 2'
+    expect(toPlainError({ messages: [overlap] })).toBe(overlap)
+    expect(toPlainLeaveError({ messages: [overlap] })).toBe(
+      'You already have a leave request that overlaps these dates.',
+    )
   })
 })

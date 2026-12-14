@@ -30,6 +30,7 @@ from helixhr.tests.utils import (
 	EMPLOYEE_USER,
 	MANAGER_USER,
 	OTHER_MANAGER_USER,
+	apply_timesheet_workflow,
 	clear_open_leave,
 	ensure_baseline_company,
 	ensure_holiday_list_assignment,
@@ -148,7 +149,7 @@ class TestApiApprovals(IntegrationTestCase):
 			str(self.monday),
 			json.dumps([{"date": str(self.monday), "project": project, "hours": 4, "note": ""}]),
 		)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Submit")
+		apply_timesheet_workflow(name, "Submit")
 		return frappe.get_doc("Timesheet", name)
 
 	def test_managers_list_contains_reports_pending_items_not_their_own(self):
@@ -371,7 +372,7 @@ class TestApprovalQueueAndEvidence(IntegrationTestCase):
 				]
 			),
 		)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Submit")
+		apply_timesheet_workflow(name, "Submit")
 		frappe.set_user("Administrator")
 		return name
 
@@ -1604,7 +1605,7 @@ class TestFourOutcomesAndTheHrQueue(IntegrationTestCase):
 		name = save_my_week(
 			str(monday), json.dumps([{"date": str(monday), "project": project, "hours": 4, "note": ""}])
 		)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Submit")
+		apply_timesheet_workflow(name, "Submit")
 		frappe.set_user("Administrator")
 		self.addCleanup(self._remove_timesheet, name)
 		return name
@@ -2917,7 +2918,7 @@ class TestBulkApproval(IntegrationTestCase):
 			for offset in range(5)
 		]
 		name = save_my_week(str(self.monday), json.dumps(rows))
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Submit")
+		apply_timesheet_workflow(name, "Submit")
 		return name, frappe.db.get_value("Timesheet", name, ["modified", "workflow_state"], as_dict=True)
 
 	def _clean_leave(self, offset):
@@ -2991,7 +2992,7 @@ class TestBulkApproval(IntegrationTestCase):
 		"needs a look" at decide time, whatever the browser sent."""
 		clean, _row = self._clean_week(self.employee_name, self.employee_user)
 		frappe.set_user(self.employee_user)
-		apply_workflow({"doctype": "Timesheet", "name": clean}, "Recall")
+		apply_timesheet_workflow(clean, "Recall")
 		save_my_week(
 			str(self.monday),
 			json.dumps(
@@ -3001,7 +3002,7 @@ class TestBulkApproval(IntegrationTestCase):
 				]
 			),
 		)
-		apply_workflow({"doctype": "Timesheet", "name": clean}, "Submit")
+		apply_timesheet_workflow(clean, "Submit")
 		flagged_row = frappe.db.get_value("Timesheet", clean, ["modified", "workflow_state"], as_dict=True)
 
 		leave, leave_row = self._clean_leave(20)

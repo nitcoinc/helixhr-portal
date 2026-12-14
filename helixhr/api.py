@@ -175,6 +175,7 @@ from helixhr.utils import (
 	company_today,
 	email_theme,
 	employee_in_admin_scope,
+	event_is_enabled,
 	event_variables,
 	get_manager_user,
 	get_week_bounds,
@@ -6068,8 +6069,6 @@ def submit_my_week(week_start, rows, expected_modified=None):
 	row to lock yet, which is precisely the case where a double tap would
 	otherwise insert two.
 	"""
-	from frappe.model.workflow import apply_workflow
-
 	rate_limit_per_user("save_my_week")
 	employee = get_current_employee()
 	monday, sunday = get_week_bounds(week_start)
@@ -6082,7 +6081,7 @@ def submit_my_week(week_start, rows, expected_modified=None):
 	# The row this week already has, handed to the writer rather than looked
 	# up again: it is the same query, and it was being run twice per submit.
 	doc = _write_my_week(employee, monday, sunday, rows, existing_name=current.name if current else None)
-	apply_workflow(doc, "Submit")
+	_timesheet_workflow(doc, "Submit")
 	doc.reload()
 	return {
 		"name": doc.name,
@@ -6106,8 +6105,6 @@ def recall_my_week(week_start, expected_modified=None):
 	Approval moves. Once the manager has decided -- Approved, Sent Back,
 	Pending HR -- the week is not the employee's to recall (R6).
 	"""
-	from frappe.model.workflow import apply_workflow
-
 	rate_limit_per_user("recall_my_week")
 	employee = get_current_employee()
 	monday, sunday = get_week_bounds(week_start)
@@ -6147,7 +6144,7 @@ def recall_my_week(week_start, expected_modified=None):
 		)
 
 	doc = frappe.get_doc("Timesheet", current.name)
-	apply_workflow(doc, "Recall")
+	_timesheet_workflow(doc, "Recall")
 	doc.reload()
 	return {
 		"name": doc.name,
@@ -6544,7 +6541,7 @@ def _accept_timesheet_change(doc, decider):
 	#    hours it added at submit.
 	timesheet = frappe.get_doc("Timesheet", timesheet_name)
 	timesheet.workflow_state = "Cancelled"
-	timesheet.cancel()
+	_timesheet_step(timesheet, "cancel", timesheet.cancel, approver=True)
 
 	# 4. The editable copy starts at Draft, owned by the employee -- an
 	#    amend run as the manager would hand them a week they could never
@@ -6604,6 +6601,120 @@ def _lock_employee(employee):
 	return frappe.db.get_value("Employee", employee, "name", for_update=True)
 
 
+def _timesheet_step(doc, ptype, step, approver=False):
+	"""Run one Timesheet write the portal has already authorized, after
+	Frappe's own Timesheet permission check, and without ERPNext's
+	project/task probe.
+
+	ERPNext v16.60 made `Timesheet.validate`, `before_update_after_submit`
+	and `before_cancel` call `require_permission(Project | Task, "select")`
+	for every row, skipped only by `doc.flags.ignore_permissions`. For this
+	portal that probe refuses every plain employee (`project_permissions`
+	denies Project and Task to admin scope `none`, on purpose: it keeps
+	project costing off the generic REST routes) and every project outside
+	the user's Company User Permission, with a bare "Not permitted". Neither
+	hook nor User Permission can be loosened for it without opening
+	`get_link_title` and `get_cost_center_name` to every Employee, so the
+	probe is skipped here instead, at the six places the portal writes a
+	week, each of which has already decided who may touch which project:
+	`_validate_rows` against the bookable set for the employee's own writes,
+	the workflow's transition rules plus `_may_act_on_timesheet*` for an
+	approver's.
+
+	`doc.check_permission(ptype)` is the check the step itself would have
+	made (`create` / `write` / `submit` / `cancel`); a submit or cancel also
+	needs `write`, because the save inside it asked for that too and the flag
+	turns that check off. Everything else the flag
+	skips on a Timesheet write: `Document.validate_higher_perm_levels`
+	(permlevel-1 `helixhr_decision_reason`, which the portal's own code sets
+	only on an approver's step and never takes from a request), and the
+	second `has_permission` on the stored copy in `_check_transition_permission`
+	(the same row `check_permission` just read). The flag is put back to
+	what it was in a `finally`.
+	"""
+	doc.check_permission(ptype)
+	if ptype in ("submit", "cancel"):
+		doc.check_permission("write")
+	previous = doc.flags.ignore_permissions
+	doc.flags.ignore_permissions = True
+	try:
+		return step()
+	except frappe.PermissionError as refusal:
+		# Only the bare refusal an upstream check throws; the portal's own
+		# PermissionErrors already carry a sentence and pass through.
+		if str(refusal) != _("Not permitted"):
+			raise
+		_name_the_refusal(doc, approver)
+	finally:
+		doc.flags.ignore_permissions = previous
+
+
+def _name_the_refusal(doc, approver):
+	"""Turn an upstream bare "Not permitted" on a Timesheet write into a
+	sentence that names the project or task, and leave an Error Log row for
+	support.
+
+	The response carries no traceback and no message of its own (ERPNext's
+	`_refuse` clears both on purpose), so the Error Log is the only record.
+	It is `defer_insert`ed because the throw below rolls the request back
+	and an ordinary insert would go with it. The reference token is in both
+	the sentence and the log title: it is how a screenshot finds the row.
+	"""
+	token = frappe.generate_hash(length=6).upper()
+	frappe.log_error(
+		title=f"HelixHR timesheet refused upstream {token}",
+		message=f"User: {frappe.session.user}\nTimesheet: {doc.name}\n\n{frappe.get_traceback(with_context=True)}",
+		reference_doctype="Timesheet",
+		reference_name=doc.name,
+		defer_insert=True,
+	)
+
+	projects = sorted({row.project for row in doc.time_logs if row.project})
+	tasks = sorted({row.task for row in doc.time_logs if row.task})
+	refused_projects = [name for name in projects if not frappe.has_permission("Project", "select", name)]
+	refused_tasks = [name for name in tasks if not frappe.has_permission("Task", "select", name)]
+	names = _project_and_task_names(
+		[(name, None) for name in refused_projects] + [(None, name) for name in refused_tasks]
+	)
+	refused = [names["projects"].get(name) or name for name in refused_projects] + [
+		names["tasks"].get(name) or name for name in refused_tasks
+	]
+
+	frappe.clear_messages()
+	if not refused:
+		sentence = _("The system refused this timesheet. Tell HR and quote reference {0}.").format(token)
+	elif approver:
+		employee = frappe.db.get_value("Employee", doc.employee, "employee_name") or doc.employee
+		sentence = _(
+			"{0}'s week has time on {1}, and the system won't let it through. "
+			"Ask {0} or HR to fix that row. Reference {2}."
+		).format(employee, ", ".join(refused), token)
+	else:
+		sentence = _(
+			"The system won't take time on {0}. Remove that row, or ask the project's manager "
+			"to add you. Reference {1}."
+		).format(", ".join(refused), token)
+	frappe.throw(sentence, frappe.PermissionError)
+
+
+def _timesheet_workflow(doc, action, approver=False):
+	"""`apply_workflow(doc, action)` through `_timesheet_step`, with the
+	permission type chosen by the rule `run_workflow_transition` uses to pick
+	`save`, `submit` or `cancel` from the next state's docstatus."""
+	from frappe.model.workflow import apply_workflow, get_transitions, get_workflow
+
+	workflow = get_workflow(doc.doctype)
+	transition = next((t for t in get_transitions(doc, workflow) if t.action == action), None)
+	ptype = "write"
+	if transition:
+		next_docstatus = cint(
+			next((s.doc_status for s in workflow.states if s.state == transition.next_state), 0)
+		)
+		ptype = {(0, 1): "submit", (1, 2): "cancel"}.get((cint(doc.docstatus), next_docstatus), "write")
+	# No such transition: `apply_workflow` refuses with its own sentence.
+	return _timesheet_step(doc, ptype, lambda: apply_workflow(doc, action), approver)
+
+
 def _write_my_week(employee, monday, sunday, rows, existing_name=None):
 	"""Replace this week's rows. Shared by `save_my_week` and
 	`submit_my_week` so a week is validated and written exactly one way.
@@ -6612,8 +6723,6 @@ def _write_my_week(employee, monday, sunday, rows, existing_name=None):
 	it up (`submit_my_week` does, to check sendability); otherwise it is
 	resolved here.
 	"""
-	from frappe.model.workflow import apply_workflow
-
 	if isinstance(rows, str):
 		rows = json.loads(rows)
 	if not isinstance(rows, list):
@@ -6637,7 +6746,7 @@ def _write_my_week(employee, monday, sunday, rows, existing_name=None):
 			# only performed the reopen -- it left them on a Draft with
 			# their fix unsaved and unsent (P2-U6 step 7). It is plumbing,
 			# not a decision, so it happens here.
-			apply_workflow(doc, "Edit")
+			_timesheet_workflow(doc, "Edit")
 			doc.reload()
 		if doc.workflow_state not in ("Draft", None):
 			frappe.throw(
@@ -6689,7 +6798,7 @@ def _write_my_week(employee, monday, sunday, rows, existing_name=None):
 				"is_billable": cint(billable_by_project.get(row["project"], False)),
 			},
 		)
-	doc.save()
+	_timesheet_step(doc, "create" if doc.is_new() else "write", doc.save)
 	return doc
 
 
@@ -8482,7 +8591,10 @@ def _act_through_workflow(doc, action):
 	same transition the Desk actions run."""
 	from frappe.model.workflow import apply_workflow
 
-	apply_workflow(doc, action)
+	if doc.doctype == "Timesheet":
+		_timesheet_workflow(doc, action, approver=True)
+	else:
+		apply_workflow(doc, action)
 
 
 def _may_act_on_leave(doc, user):
@@ -10693,7 +10805,7 @@ def get_notification_setup():
 		locked = bool(event.get("locked"))
 		row = saved.get(key)
 		custom_wording = bool(row and has_custom_wording(row))
-		if row and not row.is_enabled and not locked:
+		if not locked and not event_is_enabled(event, row):
 			state = "Off"
 		else:
 			state = "Custom" if custom_wording else "Default"
@@ -10759,13 +10871,14 @@ def save_message_template(template_key, subject=None, body=None, is_enabled=None
 	wording-less row that carries just the opt-out."""
 	_assert_can_edit_email_templates()
 	rate_limit_per_user("save_message_template")
-	_message_event(template_key)
+	event = _message_event(template_key)
 
 	if frappe.db.exists("HelixHR Message Template", template_key):
 		doc = frappe.get_doc("HelixHR Message Template", template_key)
 	else:
 		doc = frappe.new_doc("HelixHR Message Template")
 		doc.template_key = template_key
+		doc.is_enabled = cint(event_is_enabled(event, None))
 
 	if subject is not None:
 		subject = subject.strip()
@@ -10801,14 +10914,20 @@ def reset_message_template(template_key):
 	-- the next save recreates the row under the same name."""
 	_assert_can_edit_email_templates()
 	rate_limit_per_user("reset_message_template")
-	_message_event(template_key)
+	event = _message_event(template_key)
 	if frappe.db.exists("HelixHR Message Template", template_key):
-		if frappe.db.get_value("HelixHR Message Template", template_key, "hide_logo"):
+		row = frappe.db.get_value(
+			"HelixHR Message Template", template_key, ["hide_logo", "is_enabled"], as_dict=True
+		)
+		default_on = event_is_enabled(event, None)
+		if row.hide_logo or (not default_on and row.is_enabled):
 			# The logo opt-out is not wording: keep it on a wording-less row.
+			# So is an email HR switched on that is off by default, or Reset
+			# would switch it off again.
 			frappe.db.set_value(
 				"HelixHR Message Template",
 				template_key,
-				{"subject": None, "body": None, "is_enabled": 1},
+				{"subject": None, "body": None, "is_enabled": 1 if default_on else row.is_enabled},
 			)
 		else:
 			# Portal Admin has no DocPerm on purpose -- Desk delete stays
@@ -16233,6 +16352,7 @@ def get_my_team_timesheets(week_start=None):
 	timesheet_names = [row.name for row in by_employee.values()]
 
 	day_hours, project_split = _team_time_logs(timesheet_names)
+	_name_the_split(project_split)
 	expected = _team_expected_hours(employees, monday, sunday)
 	changes = _team_open_changes(employees)
 
@@ -16294,6 +16414,16 @@ def _team_time_logs(timesheet_names):
 			else:
 				entries.append({"project": row.project, "hours": flt(row.hours)})
 	return day_hours, split
+
+
+def _name_the_split(split, project_names=None):
+	names = project_names
+	if names is None:
+		projects = {entry["project"] for entries in split.values() for entry in entries}
+		names = _project_and_task_names([(project, None) for project in projects])["projects"]
+	for entries in split.values():
+		for entry in entries:
+			entry["project_name"] = names.get(entry["project"]) or entry["project"]
 
 
 def _team_expected_hours(employees, monday, sunday):
@@ -16363,6 +16493,8 @@ def get_team_member_week(employee, week_start):
 
 	doc = frappe.get_doc("Timesheet", current.name)
 	day_hours, project_split = _team_time_logs([current.name])
+	names = _project_and_task_names([(row.project, row.task) for row in doc.time_logs])
+	_name_the_split(project_split, names["projects"])
 	change = _open_week_change(current.name, fields=("name", "status", "comment", "creation"))
 
 	response["timesheet"] = {
@@ -16376,7 +16508,9 @@ def get_team_member_week(employee, week_start):
 		"rows": [
 			{
 				"project": row.project,
+				"project_name": names["projects"].get(row.project) or row.project,
 				"task": row.task,
+				"task_subject": (names["tasks"].get(row.task) or row.task) if row.task else None,
 				"hours": flt(row.hours),
 				"note": row.description,
 				"date": _row_date(row),

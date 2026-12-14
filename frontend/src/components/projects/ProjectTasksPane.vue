@@ -16,6 +16,7 @@ import { useFieldErrors } from '@/lib/fieldErrors'
 import { isSubmitEnter } from '@/lib/keys'
 import { TASK_PASTE_LIMIT, parseTaskLines } from '@/lib/projects'
 import { useProjectPane } from '@/lib/useProjectPane'
+import { toPlainError } from '@/lib/errorMap'
 
 const props = defineProps({
   project: { type: String, required: true },
@@ -113,7 +114,7 @@ async function submitTasks() {
   } catch (error) {
     if (props.project !== project) return
     // The form stays open with the text, so it can be fixed and sent again.
-    addError.value = error?.messages?.[0] || 'Could not add those tasks. Please try again.'
+    addError.value = toPlainError(error, 'Could not add those tasks. Please try again.')
   }
 }
 
@@ -141,7 +142,7 @@ async function saveRename(task) {
     )
   } catch (error) {
     if (props.project !== project) return
-    taskError.value = error?.messages?.[0] || 'Could not rename that task. Please try again.'
+    taskError.value = toPlainError(error, 'Could not rename that task. Please try again.')
   }
 }
 
@@ -159,7 +160,7 @@ async function closeTask(task) {
     )
   } catch (error) {
     if (props.project !== project) return
-    taskError.value = error?.messages?.[0] || 'Could not close that task. Please try again.'
+    taskError.value = toPlainError(error, 'Could not close that task. Please try again.')
   }
 }
 

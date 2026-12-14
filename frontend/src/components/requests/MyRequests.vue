@@ -20,6 +20,7 @@ import { focusNear } from '@/lib/focus'
 import { isOwed, latestOnly, myRequestSections } from '@/lib/requests'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
 import { useSheetClose } from '@/lib/useSheetClose'
+import { toPlainError } from '@/lib/errorMap'
 
 // Plan 2026-10-17-001 U8 (R21, KTD14). The employee's workspace -- their own
 // requests, the one they opened, and the new-request sheet -- moved out of
@@ -240,7 +241,7 @@ async function retryUpload() {
     detail.fetch()
     requests.reload()
   } catch (error) {
-    uploadError.value = error?.messages?.[0] || 'The file still didn’t upload.'
+    uploadError.value = toPlainError(error, 'The file still didn’t upload.')
   } finally {
     retrying.value = false
   }

@@ -28,6 +28,7 @@ from helixhr.api import (
 )
 from helixhr.tests.test_api_timesheet import make_test_project
 from helixhr.tests.utils import (
+	apply_timesheet_workflow,
 	ensure_baseline_company,
 	make_assignment,
 	make_test_employee_and_manager,
@@ -72,9 +73,9 @@ class TestTimesheetChange(IntegrationTestCase):
 	def _approved_week(self):
 		frappe.set_user(self.employee_user)
 		name = save_my_week(str(self.monday), json.dumps([self._week_row()]))
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Submit")
+		apply_timesheet_workflow(name, "Submit")
 		frappe.set_user(self.manager_user)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Approve")
+		apply_timesheet_workflow(name, "Approve")
 		frappe.set_user(self.employee_user)
 		return name
 
@@ -183,11 +184,11 @@ class TestTimesheetChange(IntegrationTestCase):
 
 		frappe.set_user(self.employee_user)
 		saved = save_my_week(str(self.monday), json.dumps([self._week_row(hours=7)]))
-		apply_workflow({"doctype": "Timesheet", "name": saved}, "Submit")
+		apply_timesheet_workflow(saved, "Submit")
 		self.assertEqual(frappe.db.get_value("Timesheet", saved, "workflow_state"), "Pending Approval")
 
 		frappe.set_user(self.manager_user)
-		apply_workflow({"doctype": "Timesheet", "name": saved}, "Approve")
+		apply_timesheet_workflow(saved, "Approve")
 		self.assertEqual(frappe.db.get_value("Timesheet", saved, "workflow_state"), "Approved")
 
 	def test_accept_refused_when_an_invoice_landed_after_the_raise(self):
@@ -275,7 +276,7 @@ class TestTimesheetChange(IntegrationTestCase):
 		# A pending week cannot carry a change request (R7: approved weeks only).
 		frappe.set_user(self.employee_user)
 		name = save_my_week(str(self.monday), json.dumps([self._week_row()]))
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Submit")
+		apply_timesheet_workflow(name, "Submit")
 		with self.assertRaises(frappe.ValidationError):
 			self._raise()
 
@@ -291,7 +292,7 @@ class TestTimesheetChange(IntegrationTestCase):
 		once the week is back at Draft only the normal flow applies."""
 		frappe.set_user(self.employee_user)
 		name = save_my_week(str(self.monday), json.dumps([self._week_row()]))
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Submit")
+		apply_timesheet_workflow(name, "Submit")
 		recall_my_week(str(self.monday))
 
 		with self.assertRaises(frappe.ValidationError):
@@ -493,9 +494,9 @@ class TestTimesheetChange(IntegrationTestCase):
 		frappe.db.set_value("Employee", hr_employee, "reports_to", self.manager_name)
 		frappe.set_user(hr_user)
 		name = save_my_week(str(monday), json.dumps(row))
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Submit")
+		apply_timesheet_workflow(name, "Submit")
 		frappe.set_user(self.manager_user)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Approve")
+		apply_timesheet_workflow(name, "Approve")
 		frappe.set_user("Administrator")
 		frappe.db.set_value("Employee", hr_employee, "reports_to", None)
 		frappe.set_user(hr_user)

@@ -611,6 +611,36 @@ NOTIFICATION_EVENTS = {
 			" ({{ item.age_days }} day(s))</li>{% endfor %}</ul>{% endfor %}"
 		),
 	},
+	"hr_leave_today": {
+		"label": "Who is on leave today (HR)",
+		"audience": "HR",
+		"default_enabled": False,
+		"variables": {
+			"company": ("The company these people work in", "Helix Inc"),
+			"day": ("The day, written the way the portal writes dates", "14 Dec 2026"),
+			"count": ("How many people are on leave", 1),
+			"people": (
+				"People on leave: employee_name, department, leave_type, half_day, to_date",
+				[
+					{
+						"employee_name": "Arjun Rao",
+						"department": "Support",
+						"leave_type": "Casual Leave",
+						"half_day": False,
+						"to_date": "16 Dec 2026",
+					}
+				],
+			),
+		},
+		"subject": "{{ count }} on leave in {{ company }} on {{ day }}",
+		"body": (
+			"<p>Hi {{ recipient_first_name }},</p>"
+			"<p>These people are on leave in {{ company }} on {{ day }}:</p><ul>"
+			"{% for person in people %}<li>{{ person.employee_name }}"
+			"{% if person.department %} ({{ person.department }}){% endif %}: {{ person.leave_type }}"
+			"{% if person.half_day %}, half day{% endif %}, until {{ person.to_date }}</li>{% endfor %}</ul>"
+		),
+	},
 	# Plan 2026-10-15-002 U3 (R9, R13): HR's manual nudge about one
 	# approver's pending timesheets, sent from the Timesheets tab.
 	"timesheet_approval_reminder": {
@@ -1182,7 +1212,7 @@ def render_message(event_key, context, source=None, embed_logo=True, theme=None)
 			["subject", "body", "is_enabled", "hide_logo"],
 			as_dict=True,
 		)
-	if row and not row.is_enabled and not locked:
+	if not locked and not event_is_enabled(event, row):
 		return None
 	if row and row.hide_logo:
 		# The per-template opt-out: the layout prints the company name instead.
@@ -1232,6 +1262,12 @@ def render_message(event_key, context, source=None, embed_logo=True, theme=None)
 		theme=theme,
 	)
 	return {"subject": subject, "content": content, "html": html}
+
+
+def event_is_enabled(event, row):
+	"""Whether an email event sends: its template row's switch, else the
+	event's own default (on unless it says `default_enabled: False`)."""
+	return bool(row.is_enabled) if row else event.get("default_enabled", True)
 
 
 def has_custom_wording(row):

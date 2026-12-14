@@ -3,6 +3,7 @@ import { ref, useId, watch } from 'vue'
 import { Button } from 'frappe-ui'
 import { call } from '@/lib/api'
 import { useDismissable } from '@/lib/useDismissable'
+import { toPlainError } from '@/lib/errorMap'
 
 // Plan 2026-10-04-001 U12 (resolved decision 10). A saved view is the
 // report's URL state (`lib/reportQuery.js` toQuery shape). The server lists
@@ -35,7 +36,7 @@ async function load() {
     views.value = (await call('helixhr.api.list_report_views', { report_key: props.reportKey })) || []
   } catch (failure) {
     views.value = []
-    error.value = failure?.messages?.[0] || "Saved views didn't load. Try again."
+    error.value = toPlainError(failure, "Saved views didn't load. Try again.")
   } finally {
     loading.value = false
   }
@@ -70,7 +71,7 @@ async function save() {
     shared.value = false
     await load()
   } catch (failure) {
-    error.value = failure?.messages?.[0] || "That view didn't save. Try again."
+    error.value = toPlainError(failure, "That view didn't save. Try again.")
   } finally {
     saving.value = false
   }
@@ -83,7 +84,7 @@ async function remove(view) {
     status.value = `Deleted view ${view.label}.`
     await load()
   } catch (failure) {
-    error.value = failure?.messages?.[0] || "That view didn't delete. Try again."
+    error.value = toPlainError(failure, "That view didn't delete. Try again.")
   }
 }
 </script>

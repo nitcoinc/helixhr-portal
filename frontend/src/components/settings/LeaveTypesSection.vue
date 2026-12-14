@@ -3,6 +3,7 @@ import { computed, reactive, ref } from 'vue'
 import { createResource, Dialog, FormControl, Button } from 'frappe-ui'
 import { useFieldErrors } from '@/lib/fieldErrors'
 import { useSheetClose } from '@/lib/useSheetClose'
+import { toPlainError } from '@/lib/errorMap'
 
 // P5-KTD12: exactly the fields `LEAVE_TYPE_EDITABLE_FIELDS` names in
 // helixhr/utils.py -- not the thirty HRMS ships on this form. U2 added the
@@ -126,7 +127,7 @@ async function submit() {
     editing.value = null
     emit('saved')
   } catch (error) {
-    formError.value = error?.messages?.[0] || 'Could not save that. Please try again.'
+    formError.value = toPlainError(error, 'Could not save that. Please try again.')
   }
 }
 </script>

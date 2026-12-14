@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 from unittest.mock import patch
 
 import frappe
@@ -8,6 +9,8 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, get_datetime
 
 from helixhr.api import (
+	_timesheet_step,
+	act_on_approval,
 	get_my_month,
 	get_my_projects,
 	get_my_timesheet_history,
@@ -22,6 +25,7 @@ from helixhr.tests.utils import (
 	EMPLOYEE_USER,
 	MANAGER_USER,
 	TEST_COMPANY,
+	apply_timesheet_workflow,
 	make_assignment,
 	make_test_employee_and_manager,
 	remove_assignment,
@@ -109,7 +113,7 @@ class TestApiTimesheet(IntegrationTestCase):
 	def _save_and_submit(self):
 		frappe.set_user(EMPLOYEE_USER)
 		name = save_my_week(str(self.monday), json.dumps([self._week_row()]))
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Submit")
+		apply_timesheet_workflow(name, "Submit")
 		return name
 
 	def test_empty_week_has_no_timesheet_and_projects_are_scoped(self):
@@ -181,7 +185,7 @@ class TestApiTimesheet(IntegrationTestCase):
 		name = save_my_week(str(self.monday), json.dumps([self._week_row()]))
 
 		with self.assertRaises(frappe.ValidationError):
-			apply_workflow({"doctype": "Timesheet", "name": name}, "Submit")
+			apply_timesheet_workflow(name, "Submit")
 
 	def test_submitting_notifies_the_manager_once_and_a_resave_does_not_repeat_it(self):
 		"""P5-U10: the manager's arrival notice."""
@@ -262,7 +266,7 @@ class TestApiTimesheet(IntegrationTestCase):
 
 		frappe.set_user(wrong_manager)
 		with self.assertRaises(Exception):
-			apply_workflow({"doctype": "Timesheet", "name": name}, "Approve")
+			apply_timesheet_workflow(name, "Approve")
 
 		doc = frappe.get_doc("Timesheet", name)
 		self.assertEqual(doc.workflow_state, "Pending Approval")
@@ -274,7 +278,7 @@ class TestApiTimesheet(IntegrationTestCase):
 
 		frappe.set_user(EMPLOYEE_USER)
 		with self.assertRaises(Exception):
-			apply_workflow({"doctype": "Timesheet", "name": name}, "Approve")
+			apply_timesheet_workflow(name, "Approve")
 
 		doc = frappe.get_doc("Timesheet", name)
 		self.assertEqual(doc.workflow_state, "Pending Approval")
@@ -291,7 +295,7 @@ class TestApiTimesheet(IntegrationTestCase):
 		name = self._save_and_submit()
 
 		frappe.set_user(MANAGER_USER)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Approve")
+		apply_timesheet_workflow(name, "Approve")
 
 		doc = frappe.get_doc("Timesheet", name)
 		self.assertEqual(doc.workflow_state, "Approved")
@@ -309,7 +313,7 @@ class TestApiTimesheet(IntegrationTestCase):
 		name = self._save_and_submit()
 
 		frappe.set_user(MANAGER_USER)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Send Back")
+		apply_timesheet_workflow(name, "Send Back")
 
 		frappe.set_user("Administrator")
 		shared_users = [row.user for row in frappe.share.get_users("Timesheet", name)]
@@ -329,7 +333,7 @@ class TestApiTimesheet(IntegrationTestCase):
 				"content": "Please add task details",
 			}
 		).insert(ignore_permissions=True)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Send Back")
+		apply_timesheet_workflow(name, "Send Back")
 
 		doc = frappe.get_doc("Timesheet", name)
 		self.assertEqual(doc.workflow_state, "Sent Back")
@@ -340,7 +344,7 @@ class TestApiTimesheet(IntegrationTestCase):
 		self.assertNotIn(MANAGER_USER, shared_users)
 
 		frappe.set_user(EMPLOYEE_USER)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Edit")
+		apply_timesheet_workflow(name, "Edit")
 		doc = frappe.get_doc("Timesheet", name)
 		self.assertEqual(doc.workflow_state, "Draft")
 
@@ -369,7 +373,7 @@ class TestApiTimesheet(IntegrationTestCase):
 		make_assignment(hr_manager_user, "HR Manager", "all")
 
 		frappe.set_user(hr_manager_user)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Approve")
+		apply_timesheet_workflow(name, "Approve")
 
 		doc = frappe.get_doc("Timesheet", name)
 		self.assertEqual(doc.workflow_state, "Approved")
@@ -383,7 +387,7 @@ class TestApiTimesheet(IntegrationTestCase):
 		name = self._save_and_submit()
 
 		frappe.set_user(MANAGER_USER)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Send to HR")
+		apply_timesheet_workflow(name, "Send to HR")
 
 		doc = frappe.get_doc("Timesheet", name)
 		self.assertEqual(doc.workflow_state, "Pending HR")
@@ -393,7 +397,7 @@ class TestApiTimesheet(IntegrationTestCase):
 
 		hr_user = self._hr_manager_user("hr-manager-p4@helixhr.test")
 		frappe.set_user(hr_user)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Approve")
+		apply_timesheet_workflow(name, "Approve")
 		doc = frappe.get_doc("Timesheet", name)
 		self.assertEqual((doc.workflow_state, doc.docstatus), ("Approved", 1))
 
@@ -407,7 +411,7 @@ class TestApiTimesheet(IntegrationTestCase):
 		for state, mover in (("Pending Approval", MANAGER_USER), ("Pending HR", hr_user)):
 			if state == "Pending HR":
 				frappe.set_user(MANAGER_USER)
-				apply_workflow({"doctype": "Timesheet", "name": name}, "Send to HR")
+				apply_timesheet_workflow(name, "Send to HR")
 			frappe.set_user(mover)
 			actions = {t.action for t in get_transitions(frappe.get_doc("Timesheet", name))}
 			self.assertNotIn("Reject", actions, msg=state)
@@ -430,11 +434,11 @@ class TestApiTimesheet(IntegrationTestCase):
 		try:
 			frappe.set_user(EMPLOYEE_USER)
 			with self.assertRaises(Exception):
-				apply_workflow({"doctype": "Timesheet", "name": name}, "Approve")
+				apply_timesheet_workflow(name, "Approve")
 			with self.assertRaises(frappe.PermissionError):
 				client_submit(frappe.get_doc("Timesheet", name).as_dict())
 			with self.assertRaises(Exception):
-				apply_workflow({"doctype": "Timesheet", "name": name}, "Send Back")
+				apply_timesheet_workflow(name, "Send Back")
 			doc = frappe.get_doc("Timesheet", name)
 			self.assertEqual((doc.workflow_state, doc.docstatus), ("Pending Approval", 0))
 		finally:
@@ -465,7 +469,7 @@ class TestApiTimesheet(IntegrationTestCase):
 	def test_hr_cancel_then_get_my_week_offers_a_fresh_week(self):
 		name = self._save_and_submit()
 		frappe.set_user(MANAGER_USER)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Approve")
+		apply_timesheet_workflow(name, "Approve")
 
 		frappe.set_user("Administrator")
 		frappe.get_doc("Timesheet", name).cancel()
@@ -659,7 +663,7 @@ class TestApiTimesheet(IntegrationTestCase):
 		name = self._save_and_submit()
 
 		frappe.set_user(MANAGER_USER)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Send Back")
+		apply_timesheet_workflow(name, "Send Back")
 
 		frappe.set_user(EMPLOYEE_USER)
 		result = submit_my_week(str(self.monday), json.dumps([self._week_row(hours=7)]), self._token())
@@ -742,7 +746,7 @@ class TestApiTimesheet(IntegrationTestCase):
 				"content": "Friday hours are missing",
 			}
 		).insert(ignore_permissions=True)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Send Back")
+		apply_timesheet_workflow(name, "Send Back")
 
 		frappe.set_user(EMPLOYEE_USER)
 		week = next(
@@ -1107,7 +1111,7 @@ class TestTimesheetRecallAndCancel(IntegrationTestCase):
 	def _save_and_submit(self):
 		frappe.set_user(EMPLOYEE_USER)
 		name = save_my_week(str(self.monday), json.dumps([self._week_row()]))
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Submit")
+		apply_timesheet_workflow(name, "Submit")
 		return name
 
 	def _hr_manager_user(self, email):
@@ -1133,7 +1137,7 @@ class TestTimesheetRecallAndCancel(IntegrationTestCase):
 		name = self._save_and_submit()
 
 		frappe.set_user(EMPLOYEE_USER)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Recall")
+		apply_timesheet_workflow(name, "Recall")
 
 		doc = frappe.get_doc("Timesheet", name)
 		self.assertEqual(doc.workflow_state, "Draft")
@@ -1147,9 +1151,9 @@ class TestTimesheetRecallAndCancel(IntegrationTestCase):
 		name = self._save_and_submit()
 
 		frappe.set_user(EMPLOYEE_USER)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Recall")
+		apply_timesheet_workflow(name, "Recall")
 		save_my_week(str(self.monday), json.dumps([self._week_row(hours=7)]))
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Submit")
+		apply_timesheet_workflow(name, "Submit")
 
 		doc = frappe.get_doc("Timesheet", name)
 		self.assertEqual(doc.workflow_state, "Pending Approval")
@@ -1165,7 +1169,7 @@ class TestTimesheetRecallAndCancel(IntegrationTestCase):
 		doc = frappe.get_doc("Timesheet", name)
 		self.assertNotIn("Recall", [t.action for t in get_transitions(doc)])
 		with self.assertRaises(Exception):
-			apply_workflow({"doctype": "Timesheet", "name": name}, "Recall")
+			apply_timesheet_workflow(name, "Recall")
 
 		doc.reload()
 		self.assertEqual(doc.workflow_state, "Pending Approval")
@@ -1175,11 +1179,11 @@ class TestTimesheetRecallAndCancel(IntegrationTestCase):
 		name = self._save_and_submit()
 
 		frappe.set_user(MANAGER_USER)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Send Back")
+		apply_timesheet_workflow(name, "Send Back")
 
 		frappe.set_user(EMPLOYEE_USER)
 		with self.assertRaises(Exception):
-			apply_workflow({"doctype": "Timesheet", "name": name}, "Recall")
+			apply_timesheet_workflow(name, "Recall")
 
 		frappe.set_user("Administrator")
 		doc = frappe.get_doc("Timesheet", name)
@@ -1189,11 +1193,11 @@ class TestTimesheetRecallAndCancel(IntegrationTestCase):
 		name = self._save_and_submit()
 
 		frappe.set_user(MANAGER_USER)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Approve")
+		apply_timesheet_workflow(name, "Approve")
 
 		frappe.set_user(EMPLOYEE_USER)
 		with self.assertRaises(Exception):
-			apply_workflow({"doctype": "Timesheet", "name": name}, "Recall")
+			apply_timesheet_workflow(name, "Recall")
 
 		frappe.set_user("Administrator")
 		doc = frappe.get_doc("Timesheet", name)
@@ -1204,11 +1208,11 @@ class TestTimesheetRecallAndCancel(IntegrationTestCase):
 		name = self._save_and_submit()
 
 		frappe.set_user(MANAGER_USER)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Send to HR")
+		apply_timesheet_workflow(name, "Send to HR")
 
 		frappe.set_user(EMPLOYEE_USER)
 		with self.assertRaises(Exception):
-			apply_workflow({"doctype": "Timesheet", "name": name}, "Recall")
+			apply_timesheet_workflow(name, "Recall")
 
 		frappe.set_user("Administrator")
 		doc = frappe.get_doc("Timesheet", name)
@@ -1221,11 +1225,11 @@ class TestTimesheetRecallAndCancel(IntegrationTestCase):
 		name = self._save_and_submit()
 
 		frappe.set_user(MANAGER_USER)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Approve")
+		apply_timesheet_workflow(name, "Approve")
 
 		hr_user = self._hr_manager_user("hr-manager-cancel@helixhr.test")
 		frappe.set_user(hr_user)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Cancel")
+		apply_timesheet_workflow(name, "Cancel")
 
 		doc = frappe.get_doc("Timesheet", name)
 		self.assertEqual(doc.workflow_state, "Cancelled")
@@ -1246,7 +1250,7 @@ class TestTimesheetRecallAndCancel(IntegrationTestCase):
 
 		name = self._save_and_submit()
 		frappe.set_user(MANAGER_USER)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Approve")
+		apply_timesheet_workflow(name, "Approve")
 		pattern = f"%{name}%"
 		self.assertIn(name, [row["name"] for row in _decided_timesheets(self.manager_name, None, pattern)])
 
@@ -1285,7 +1289,7 @@ class TestTimesheetRecallAndCancel(IntegrationTestCase):
 
 		frappe.set_user(hr_user)
 		with self.assertRaises(Exception):
-			apply_workflow({"doctype": "Timesheet", "name": doc.name}, "Cancel")
+			apply_timesheet_workflow(doc.name, "Cancel")
 
 	def test_desk_cancel_is_hidden_once_cancelled_is_a_state(self):
 		"""KTD2: `can_cancel_document` is false the moment the workflow
@@ -1302,14 +1306,14 @@ class TestTimesheetRecallAndCancel(IntegrationTestCase):
 
 		frappe.set_user(EMPLOYEE_USER)
 		name = save_my_week(str(self.monday), json.dumps([self._week_row()]))
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Submit")
+		apply_timesheet_workflow(name, "Submit")
 		frappe.set_user(MANAGER_USER)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Approve")
+		apply_timesheet_workflow(name, "Approve")
 		before = self._project_hours(month)
 
 		hr_user = self._hr_manager_user("hr-manager-cancel2@helixhr.test")
 		frappe.set_user(hr_user)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Cancel")
+		apply_timesheet_workflow(name, "Cancel")
 
 		self.assertGreater(before, 0)
 		self.assertEqual(self._project_hours(month), 0)
@@ -1356,7 +1360,7 @@ class TestRecallMyWeekEndpoint(IntegrationTestCase):
 	def _pending_week(self):
 		frappe.set_user(EMPLOYEE_USER)
 		name = save_my_week(str(self.monday), json.dumps([self._week_row()]))
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Submit")
+		apply_timesheet_workflow(name, "Submit")
 		return frappe.get_doc("Timesheet", name)
 
 	def test_recall_returns_the_week_to_draft_and_it_can_be_resent(self):
@@ -1371,7 +1375,7 @@ class TestRecallMyWeekEndpoint(IntegrationTestCase):
 
 		# Editable again: the normal save-and-send path runs end to end.
 		save_my_week(str(self.monday), json.dumps([self._week_row(hours=6)]))
-		apply_workflow({"doctype": "Timesheet", "name": doc.name}, "Submit")
+		apply_timesheet_workflow(doc.name, "Submit")
 		self.assertEqual(frappe.db.get_value("Timesheet", doc.name, "workflow_state"), "Pending Approval")
 
 	def test_recall_notifies_the_manager_and_clears_the_arrival_notice(self):
@@ -1398,7 +1402,7 @@ class TestRecallMyWeekEndpoint(IntegrationTestCase):
 		doc = self._pending_week()
 
 		frappe.set_user(MANAGER_USER)
-		apply_workflow({"doctype": "Timesheet", "name": doc.name}, "Approve")
+		apply_timesheet_workflow(doc.name, "Approve")
 
 		frappe.set_user(EMPLOYEE_USER)
 		with self.assertRaises(frappe.ValidationError) as ctx:
@@ -1409,7 +1413,7 @@ class TestRecallMyWeekEndpoint(IntegrationTestCase):
 		doc = self._pending_week()
 
 		frappe.set_user(MANAGER_USER)
-		apply_workflow({"doctype": "Timesheet", "name": doc.name}, "Send to HR")
+		apply_timesheet_workflow(doc.name, "Send to HR")
 
 		frappe.set_user(EMPLOYEE_USER)
 		with self.assertRaises(frappe.ValidationError) as ctx:
@@ -1420,7 +1424,7 @@ class TestRecallMyWeekEndpoint(IntegrationTestCase):
 		doc = self._pending_week()
 
 		frappe.set_user(MANAGER_USER)
-		apply_workflow({"doctype": "Timesheet", "name": doc.name}, "Send Back")
+		apply_timesheet_workflow(doc.name, "Send Back")
 
 		frappe.set_user(EMPLOYEE_USER)
 		with self.assertRaises(frappe.ValidationError):
@@ -1634,14 +1638,14 @@ class TestGetMyMonth(IntegrationTestCase):
 		draft, pending, sent_back, approved = (frappe.utils.getdate(w["week_start"]) for w in weeks[:4])
 		self._save(draft)
 		pending_name = self._save(pending)
-		apply_workflow({"doctype": "Timesheet", "name": pending_name}, "Submit")
+		apply_timesheet_workflow(pending_name, "Submit")
 		sent_name = self._save(sent_back)
-		apply_workflow({"doctype": "Timesheet", "name": sent_name}, "Submit")
+		apply_timesheet_workflow(sent_name, "Submit")
 		approved_name = self._save(approved)
-		apply_workflow({"doctype": "Timesheet", "name": approved_name}, "Submit")
+		apply_timesheet_workflow(approved_name, "Submit")
 		frappe.set_user(MANAGER_USER)
-		apply_workflow({"doctype": "Timesheet", "name": sent_name}, "Send Back")
-		apply_workflow({"doctype": "Timesheet", "name": approved_name}, "Approve")
+		apply_timesheet_workflow(sent_name, "Send Back")
+		apply_timesheet_workflow(approved_name, "Approve")
 		frappe.set_user(EMPLOYEE_USER)
 		raise_timesheet_change(str(approved), "Forgot Friday")
 
@@ -1798,3 +1802,271 @@ class TestGetMyWeekNonWorking(IntegrationTestCase):
 		frappe.set_user("Administrator")
 		frappe.db.delete("Timesheet Detail", {"parent": result["timesheet"]["name"]})
 		frappe.db.delete("Timesheet", result["timesheet"]["name"])
+
+
+class TestTimesheetWritesPastTheProjectProbe(IntegrationTestCase):
+	"""ERPNext v16.60 made every Timesheet save, submit and cancel ask for
+	`select` on each row's Project and Task, which refuses every plain
+	employee (`project_permissions` denies both on purpose). The portal's
+	own write points check Timesheet permission themselves and skip that
+	probe; none of this opens Project or Task to anyone."""
+
+	def setUp(self):
+		self.employee_name, _, self.manager_name, _ = make_test_employee_and_manager()
+		frappe.db.set_value("Employee", self.employee_name, "reports_to", self.manager_name)
+
+		digest = int(hashlib.md5(self.id().encode()).hexdigest(), 16)
+		self.monday, self.sunday = get_week_bounds(add_days(frappe.utils.today(), (digest % 200000) * 7))
+		self.project = make_test_project(self.id().split(".")[-1], users=[EMPLOYEE_USER])
+		frappe.set_user("Administrator")
+		self.task = frappe.get_doc(
+			{"doctype": "Task", "subject": "Probe task", "project": self.project}
+		).insert(ignore_permissions=True)
+		for user, key in (
+			(EMPLOYEE_USER, "save_my_week"),
+			(EMPLOYEE_USER, "recall_my_week"),
+			(MANAGER_USER, "act_on_approval"),
+		):
+			frappe.cache.delete(f"helixhr:rate-limit:{key}:{user}")
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def _rows(self, hours=4):
+		return json.dumps(
+			[{"date": str(self.monday), "project": self.project, "task": self.task.name, "hours": hours, "note": ""}]
+		)
+
+	def _send(self):
+		frappe.set_user(EMPLOYEE_USER)
+		return submit_my_week(str(self.monday), self._rows())["name"]
+
+	def test_a_plain_employee_saves_sends_and_recalls_a_week_on_a_project_and_task(self):
+		frappe.set_user(EMPLOYEE_USER)
+		name = save_my_week(str(self.monday), self._rows())
+		self.assertEqual(frappe.db.get_value("Timesheet", name, "docstatus"), 0)
+
+		token = get_my_week(str(self.monday))["timesheet"]["modified"]
+		sent = submit_my_week(str(self.monday), self._rows(5), expected_modified=token)
+		self.assertEqual(sent["workflow_state"], "Pending Approval")
+
+		recalled = recall_my_week(str(self.monday), expected_modified=sent["modified"])
+		self.assertEqual(recalled["workflow_state"], "Draft")
+
+	def test_the_manager_approves_without_being_a_project_member(self):
+		name = self._send()
+		frappe.set_user(MANAGER_USER)
+		act_on_approval("Timesheet", name, "Approve", **_token("Timesheet", name))
+		self.assertEqual(frappe.db.get_value("Timesheet", name, ["workflow_state", "docstatus"]), ("Approved", 1))
+
+	def test_a_sent_back_week_is_reopened_and_sent_again_through_the_portal(self):
+		name = self._send()
+		frappe.set_user(MANAGER_USER)
+		act_on_approval(
+			"Timesheet", name, "Send Back", comment="Add the task", **_token("Timesheet", name)
+		)
+		self.assertEqual(frappe.db.get_value("Timesheet", name, "workflow_state"), "Sent Back")
+
+		frappe.set_user(EMPLOYEE_USER)
+		token = get_my_week(str(self.monday))["timesheet"]["modified"]
+		again = submit_my_week(str(self.monday), self._rows(6), expected_modified=token)
+		self.assertEqual((again["name"], again["workflow_state"]), (name, "Pending Approval"))
+
+	def test_accepting_a_change_request_cancels_the_week_and_drafts_an_amendment(self):
+		name = self._send()
+		frappe.set_user(MANAGER_USER)
+		act_on_approval("Timesheet", name, "Approve", **_token("Timesheet", name))
+		frappe.set_user(EMPLOYEE_USER)
+		raise_timesheet_change(str(self.monday), "Tuesday should be six hours")
+		change = frappe.db.get_value("HelixHR Timesheet Change", {"timesheet": name, "status": "Open"}, "name")
+
+		frappe.set_user(MANAGER_USER)
+		act_on_approval("HelixHR Timesheet Change", change, "Accept", **_token_change(change))
+
+		self.assertEqual(frappe.db.get_value("Timesheet", name, ["workflow_state", "docstatus"]), ("Cancelled", 2))
+		self.assertTrue(frappe.db.exists("Timesheet", {"amended_from": name, "docstatus": 0}))
+
+	def test_timesheet_permission_is_still_checked_before_the_step_runs(self):
+		name = self._send()
+		doc = frappe.get_doc("Timesheet", name)
+		frappe.set_user("Guest")
+		ran = []
+		with self.assertRaises(frappe.PermissionError):
+			_timesheet_step(doc, "write", lambda: ran.append(1))
+		self.assertEqual(ran, [])
+		self.assertFalse(doc.flags.ignore_permissions)
+
+	def test_an_approval_asks_for_submit_and_write_before_the_flag_turns_checks_off(self):
+		from frappe.model.document import Document
+
+		name = self._send()
+		frappe.set_user(MANAGER_USER)
+		real = Document.check_permission
+		asked = []
+
+		def spy(doc, permtype="read", permlevel=None):
+			if doc.doctype == "Timesheet":
+				asked.append((permtype, bool(doc.flags.ignore_permissions)))
+			return real(doc, permtype, permlevel)
+
+		with patch.object(Document, "check_permission", spy):
+			act_on_approval("Timesheet", name, "Approve", **_token("Timesheet", name))
+
+		self.assertIn(("submit", False), asked)
+		self.assertIn(("write", False), asked)
+
+	def test_the_flag_is_put_back_even_when_the_step_throws(self):
+		doc = frappe.new_doc("Timesheet")
+
+		def boom():
+			raise frappe.ValidationError("overlap")
+
+		frappe.set_user("Administrator")
+		with self.assertRaises(frappe.ValidationError):
+			_timesheet_step(doc, "create", boom)
+		self.assertFalse(doc.flags.ignore_permissions)
+
+	def test_project_and_task_stay_closed_to_the_generic_routes_after_a_week_is_written(self):
+		from erpnext.projects.doctype.project.project import get_cost_center_name
+		from frappe.client import get, get_list, set_value
+		from frappe.desk.search import get_link_title
+
+		self._send()
+		frappe.set_user(EMPLOYEE_USER)
+		with self.assertRaises(frappe.PermissionError):
+			get("Project", self.project)
+		with self.assertRaises(frappe.PermissionError):
+			get("Task", self.task.name)
+		try:
+			self.assertEqual(get_list("Project", filters={}), [])
+		except frappe.PermissionError:
+			pass
+		with self.assertRaises(frappe.PermissionError):
+			set_value("Project", self.project, "status", "On hold")
+		with self.assertRaises(frappe.PermissionError):
+			get_cost_center_name(self.project)
+		self.assertEqual(get_link_title("Project", self.project), self.project)
+
+
+def _token(doctype, name):
+	"""The concurrency token `act_on_approval` wants back from the screen."""
+	row = frappe.db.get_value(doctype, name, ["modified", "workflow_state"], as_dict=True)
+	return {"expected_modified": str(row.modified), "expected_state": row.workflow_state}
+
+
+def _token_change(name):
+	row = frappe.db.get_value("HelixHR Timesheet Change", name, ["modified", "status"], as_dict=True)
+	return {"expected_modified": str(row.modified), "expected_state": row.status}
+
+
+def _upstream_probe(doctype):
+	"""ERPNext's probe as v16.60 wrote it, minus the `ignore_permissions`
+	early return, so a test can see what happens when it still refuses."""
+
+	def probe(self, time_logs):
+		from erpnext import require_permission
+
+		for log in time_logs:
+			name = log.get(doctype.lower())
+			if name:
+				require_permission(doctype, name, "select")
+
+	return probe
+
+
+class TestUpstreamTimesheetRefusalIsNamed(IntegrationTestCase):
+	"""A bare "Not permitted" from an upstream check on a timesheet write
+	comes back as a sentence naming the project or task, with a reference
+	that finds the traceback in the Error Log."""
+
+	PROBE = "erpnext.projects.doctype.timesheet.timesheet.Timesheet.check_task_and_project_access"
+
+	def setUp(self):
+		self.employee_name, _, self.manager_name, _ = make_test_employee_and_manager()
+		frappe.db.set_value("Employee", self.employee_name, "reports_to", self.manager_name)
+		digest = int(hashlib.md5(self.id().encode()).hexdigest(), 16)
+		self.monday, self.sunday = get_week_bounds(add_days(frappe.utils.today(), (digest % 200000) * 7))
+		self.project = make_test_project(self.id().split(".")[-1], users=[EMPLOYEE_USER])
+		frappe.set_user("Administrator")
+		self.task = frappe.get_doc(
+			{"doctype": "Task", "subject": "Wire the thing", "project": self.project}
+		).insert(ignore_permissions=True)
+		frappe.cache.delete(f"helixhr:rate-limit:save_my_week:{EMPLOYEE_USER}")
+		frappe.cache.delete(f"helixhr:rate-limit:act_on_approval:{MANAGER_USER}")
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+
+	def _rows(self):
+		return json.dumps(
+			[{"date": str(self.monday), "project": self.project, "task": self.task.name, "hours": 3, "note": ""}]
+		)
+
+	def _logged(self, message, timesheet=None):
+		token = re.search(r"Reference ([A-F0-9]{6})", message).group(1)
+		self.assertIn(frappe.db.get_value("Project", self.project, "project_name"), message)
+		frappe.db.rollback()
+		frappe.set_user("Administrator")
+		frappe.deferred_insert.save_to_db()
+		rows = frappe.get_all(
+			"Error Log", filters={"method": ["like", f"%{token}%"]}, fields=["error", "reference_name"]
+		)
+		self.assertEqual(len(rows), 1)
+		if timesheet:
+			self.assertEqual(rows[0].reference_name, timesheet)
+		return rows[0]
+
+	def test_a_refused_project_is_named_and_logged_with_a_reference(self):
+		frappe.set_user(EMPLOYEE_USER)
+		with patch(self.PROBE, _upstream_probe("Project")):
+			with self.assertRaises(frappe.PermissionError) as raised:
+				submit_my_week(str(self.monday), self._rows())
+		message = str(raised.exception)
+		self.assertIn("Remove that row", message)
+		self.assertNotEqual(message, "Not permitted")
+		self.assertEqual(len(frappe.get_message_log()), 1)
+		row = self._logged(message)
+		self.assertIn(EMPLOYEE_USER, row.error)
+
+	def test_a_refused_task_is_named_by_its_subject(self):
+		frappe.set_user(EMPLOYEE_USER)
+		with patch(self.PROBE, _upstream_probe("Task")):
+			with self.assertRaises(frappe.PermissionError) as raised:
+				save_my_week(str(self.monday), self._rows())
+		self.assertIn("Wire the thing", str(raised.exception))
+
+	def test_an_approver_is_told_whose_week_and_what_to_do(self):
+		frappe.set_user(EMPLOYEE_USER)
+		name = submit_my_week(str(self.monday), self._rows())["name"]
+		frappe.set_user(MANAGER_USER)
+		with patch(self.PROBE, _upstream_probe("Project")):
+			with self.assertRaises(frappe.PermissionError) as raised:
+				act_on_approval("Timesheet", name, "Approve", **_token("Timesheet", name))
+		message = str(raised.exception)
+		employee = frappe.db.get_value("Employee", self.employee_name, "employee_name")
+		self.assertIn(f"{employee}'s week", message)
+		self.assertIn("or HR to fix that row", message)
+		self._logged(message, timesheet=name)
+
+	def test_the_portals_own_refusals_pass_through_without_a_log_row(self):
+		doc = frappe.new_doc("Timesheet")
+		frappe.deferred_insert.save_to_db()
+		before = frappe.db.count("Error Log")
+
+		def refuse():
+			frappe.throw("That person is not on your team.", frappe.PermissionError)
+
+		with self.assertRaisesRegex(frappe.PermissionError, "not on your team"):
+			_timesheet_step(doc, "create", refuse)
+		frappe.deferred_insert.save_to_db()
+		self.assertEqual(frappe.db.count("Error Log"), before)
+
+	def test_other_upstream_errors_pass_through_unchanged(self):
+		doc = frappe.new_doc("Timesheet")
+
+		def overlap():
+			frappe.throw("Row 1: From Time and To Time overlaps with Row 2", frappe.ValidationError)
+
+		with self.assertRaisesRegex(frappe.ValidationError, "overlaps with Row 2"):
+			_timesheet_step(doc, "create", overlap)
+

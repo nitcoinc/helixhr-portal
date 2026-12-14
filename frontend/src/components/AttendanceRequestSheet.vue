@@ -6,7 +6,7 @@ import SegmentedChips from '@/components/SegmentedChips.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import SheetActions from '@/components/SheetActions.vue'
 import StepStrip from '@/components/StepStrip.vue'
-import { FALLBACK_ERROR, toPlainMessage } from '@/lib/errorMap'
+import { toPlainError } from '@/lib/errorMap'
 import { useFieldErrors } from '@/lib/fieldErrors'
 import { HOLIDAY_LIST_UNKNOWN } from '@/lib/holidays'
 import { formatDate, formatDateRange, today } from '@/lib/dates'
@@ -115,12 +115,12 @@ function refreshPreview() {
 watch([reason, fromDate, toDate, halfDay], refreshPreview)
 onUnmounted(() => clearTimeout(previewTimer))
 
-// A network failure carries no `messages`, so `toPlainMessage` returns '' and
-// the line disappeared -- the same sentence the leave paths fall back to is
-// said instead, because "no explanation" is the one thing this must not be.
+// A network failure carries no `messages`, so the line used to disappear --
+// the shared fallback sentence is said instead, because "no explanation" is
+// the one thing this must not be.
 const previewError = computed(() =>
   preview.error
-    ? toPlainMessage(preview.error.messages?.[0] ?? preview.error.message) || FALLBACK_ERROR
+    ? toPlainError(preview.error)
     : '',
 )
 
@@ -232,7 +232,7 @@ async function run(action) {
     emit('changed')
     open.value = false
   } catch (e) {
-    error.value = toPlainMessage(e?.messages?.[0] ?? e?.message) || FALLBACK_ERROR
+    error.value = toPlainError(e)
     if (props.name) request.fetch()
   } finally {
     sending.value = false

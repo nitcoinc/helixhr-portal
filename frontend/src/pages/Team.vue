@@ -201,7 +201,14 @@ const memberLines = computed(() => {
     const key = `${row.project}|${row.task || ''}`
     let line = index[key]
     if (!line) {
-      line = { project: row.project, task: row.task, cells: {}, total: 0 }
+      line = {
+        project: row.project,
+        project_name: row.project_name,
+        task: row.task,
+        task_subject: row.task_subject,
+        cells: {},
+        total: 0,
+      }
       index[key] = line
       lines.push(line)
     }
@@ -839,13 +846,13 @@ const quietWeek = computed(() => !noReports.value && !hasLeave.value)
                     class="py-1.5 pr-2 text-left font-normal"
                   >
                     <span class="block truncate font-medium text-ink-gray-9">
-                      {{ line.project }}
+                      {{ line.project_name || line.project }}
                     </span>
                     <span
                       v-if="line.task"
                       class="block truncate text-xs text-ink-gray-6"
                     >
-                      {{ line.task }}
+                      {{ line.task_subject || line.task }}
                     </span>
                   </th>
                   <td

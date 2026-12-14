@@ -8,7 +8,7 @@
 import { ref } from 'vue'
 import { createResource } from 'frappe-ui'
 import StatusBadge from '@/components/StatusBadge.vue'
-import { FALLBACK_ERROR, toPlainMessage } from '@/lib/errorMap'
+import { toPlainError } from '@/lib/errorMap'
 import { formatDate } from '@/lib/dates'
 import { notify } from '@/lib/notify'
 import { draftSummary, reasonLines } from '@/lib/rosterRequests'
@@ -38,7 +38,7 @@ async function run(request, write, done) {
     const result = await write()
     done(result)
   } catch (e) {
-    errors.value = { ...errors.value, [request.name]: toPlainMessage(e?.messages?.[0] ?? e?.message) || FALLBACK_ERROR }
+    errors.value = { ...errors.value, [request.name]: toPlainError(e) }
   } finally {
     busy.value = ''
   }

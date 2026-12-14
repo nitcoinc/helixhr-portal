@@ -417,6 +417,14 @@ and expiring after 36 h, so a same-day manual rerun sends that company nothing b
 company whose collector raises is logged once (title `HelixHR overdue digests`) and retried
 on the next tick.
 
+**No who-is-on-leave email arrived.** It is off until HR switches `hr_leave_today` On in Email
+templates (a fresh site shows it Off). Then the same checks as the overdue digest: scheduler on,
+a default outgoing Email Account, and the recipient is an HR Manager whose HR scope reaches the
+company. A company with nobody on approved leave that day sends nothing, and its guard
+`helixhr-leave-today|<company>|<local date>` is still set, so a rerun the same day sends nothing
+by design. A company whose leave cannot be read is logged once (title `HelixHR leave-today
+emails`) and retried on the next tick.
+
 **Bank-detail corrections** can be filed only from the portal (`create_my_request` passes the
 double entry and proof as flags); a Desk-created HR Request with a correction field is
 refused. HR applies by moving the request to Done in the portal; a Done refusal (stale
@@ -2343,3 +2351,46 @@ and `Timesheet Detail-task-ignore_user_permissions` are on the site (`bench migr
 Without them, any User Permission on Project -- strict mode or not -- makes Frappe's link check
 refuse a project outside that user's permitted set, even though `_validate_rows` allows it.
 `test_project_open_to_all` fails in both strict modes when they are missing.
+
+## Timesheet "Not permitted" after the ERPNext v16.60 upgrade
+
+**Symptom.** Saving, sending, recalling, approving or accepting a change on a week answers with a
+bare "Not permitted" and no project or task named. Weeks written before the upgrade are fine.
+
+**Cause.** ERPNext `e034f8ce77` (first released in v16.60.0) added
+`Timesheet.check_task_and_project_access`. `validate`, `before_update_after_submit` and
+`before_cancel` call `erpnext.require_permission(Project | Task, ..., "select")` for every row, and
+only `doc.flags.ignore_permissions` skips it. Two things of ours make it refuse:
+
+- `helixhr/project_permissions.py` denies Project and Task to admin scope `none` (every plain
+  employee and line manager) so project costing stays off the generic REST routes.
+- Every portal login carries a Company User Permission, so a project of another company (an
+  Open-to-everyone one, or a cross-company approval) is refused by Frappe's own User Permission check.
+
+`erpnext._refuse` disables the traceback and throws a constant message, so the response names
+nothing.
+
+**Why the hook and the User Permission are not the place to fix it.** Hooks can only deny in Frappe
+v16.65, so no hook change can clear the User Permission case. Letting the hook allow `select`
+would open `frappe.desk.search.get_link_title` (project name) and
+`erpnext...project.get_cost_center_name` (cost centre) to every Employee.
+
+**The fix.** `helixhr.api._timesheet_step` runs Frappe's own Timesheet permission check
+(`create`, `write`, `submit` or `cancel`) and then the step with `ignore_permissions` set. All six
+portal write points go through it. A raw `apply_workflow` / `frappe.client.save` on a Timesheet by a
+plain user (Desk, REST) is still refused by ERPNext's probe; that is by design, the portal is the
+supported path.
+
+**If it still happens.** When an upstream check refuses a portal timesheet write, the person reads
+a sentence naming the project or task and a six-character reference. Search Error Log for
+`HelixHR timesheet refused upstream <reference>`: it holds the user, the Timesheet and the traceback.
+
+**Not the same as** the POST-only "Not permitted" above (`logout` sent as a GET): that one is a
+`PermissionError` from Frappe's method-allow check, happens on a screen action that was never sent
+as POST, and has nothing to do with Timesheet.
+
+**Related, found while fixing it.** ERPNext v16.62 refuses to submit a Timesheet whose currency
+differs from its company's unless a Currency Exchange record exists, and a new Timesheet takes the
+site's default currency. A company whose currency is not the site default needs an exchange record
+(rate 1 is what the error asks for) or its weeks fail at the manager's Approve. Test sites need the
+same record: `helixhr.tests.utils.ensure_test_currency_exchange`.
