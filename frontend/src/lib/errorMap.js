@@ -186,15 +186,21 @@ const WARNING = /^\s*warning\b/i
  * except on a TypeError: that is how `fetch` rejects a network drop ("Failed
  * to fetch", "Load failed"), and how frappe-ui's `frappeRequest` fails on a
  * non-JSON gateway page (it reads `error.exc` off an unparsed body). Either
- * way the wording is the browser's, not ours.
+ * way the wording is the browser's, not ours. Nor on a server answer (it has
+ * `.response`): frappe-ui's `.message` there is "<url> <exc_type> <error>".
  * `fallback` is what the action says when the failure carries no sentence of
  * its own. */
 export function toPlainError(error, fallback = FALLBACK_ERROR) {
   const messages = (error?.messages ?? []).map(toPlainMessage).filter(Boolean)
   const refusals = messages.filter((m) => !WARNING.test(m))
   const chosen = refusals.at(-1) ?? messages.at(-1)
+  // frappe-ui puts "<url> <exc_type> <error>" in `.message` of a server answer
+  // (it has `.response`); that is a debug line, never a sentence to show.
+  const own =
+    error instanceof TypeError || error?.response
+      ? ''
+      : (error?.message ?? (typeof error === 'string' ? error : ''))
   // `<b>X</b>.` strips to "X ." -- close the gap before punctuation.
-  const own = error instanceof TypeError ? '' : (error?.message ?? (typeof error === 'string' ? error : ''))
   return (chosen ?? toPlainMessage(own)).replace(/\s+([.,;:])/g, '$1') || fallback
 }
 

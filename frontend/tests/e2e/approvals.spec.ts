@@ -801,8 +801,12 @@ async function loginAs(baseURL: string, usr: string) {
 async function seedChangeRequest(baseURL: string, weeksBack: number) {
   const { name, monday } = await seedPendingWeek(baseURL, weeksBack)
   const manager = await loginAs(baseURL, 'manager@helixhr.test')
-  const approved = await manager.post('/api/method/frappe.model.workflow.apply_workflow', {
-    form: { doc: JSON.stringify({ doctype: 'Timesheet', name }), action: 'Approve' },
+  // The portal's own endpoint, not raw `apply_workflow`: ERPNext 16.60+ probes
+  // Project/Task `select` on a Timesheet save and refuses a bare "Not permitted";
+  // `act_on_approval` runs the step through `_timesheet_step`.
+  const modified = await getValue(manager, 'Timesheet', { name }, 'modified')
+  const approved = await manager.post('/api/method/helixhr.api.act_on_approval', {
+    form: { doctype: 'Timesheet', name, action: 'Approve', expected_modified: modified, expected_state: 'Pending Approval' },
   })
   expect(approved.ok(), await approved.text()).toBeTruthy()
   await manager.dispose()

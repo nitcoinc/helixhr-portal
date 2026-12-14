@@ -35,17 +35,13 @@ async function getValue(api: APIRequestContext, doctype: string, filters: object
   return (await response.json())?.message?.[field]
 }
 
-/** A calendar date `offset` days from today, kept inside the current year so
- * it stays inside the fixture's Leave Allocation period. Late in the year the
- * same offset is taken backwards instead; a back-dated request is as valid an
- * input to these assertions as a future one. */
+/** A calendar date `offset` days from today. It may land next year: the
+ * fixture's Leave Allocation ends with next year (`ensure_leave_allocation`).
+ * Going backwards late in the year instead put it before `apply_for_leave`'s
+ * "no earlier than yesterday" window, and six specs failed every December. */
 function seedDate(offset: number) {
   const now = new Date()
-  const forward = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset)
-  const chosen =
-    forward.getFullYear() === now.getFullYear()
-      ? forward
-      : new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset)
+  const chosen = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset)
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${chosen.getFullYear()}-${pad(chosen.getMonth() + 1)}-${pad(chosen.getDate())}`
 }

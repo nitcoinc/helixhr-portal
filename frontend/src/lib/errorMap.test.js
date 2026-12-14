@@ -284,6 +284,14 @@ describe('toPlainError', () => {
     expect(toPlainError({ messages: [], message: '<b>Bad</b>.' })).toBe('Bad.')
   })
 
+  it('never shows frappe-ui\'s url-and-exception line when a server answer has no sentence', () => {
+    const error = Object.assign(new Error('/api/method/helixhr.api.x PermissionError'), {
+      response: {},
+      messages: ['<br>'],
+    })
+    expect(toPlainError(error, 'Could not save that.')).toBe('Could not save that.')
+  })
+
   it('keeps the caller\'s fallback when a network drop carries only the browser\'s message', () => {
     expect(toPlainError(new TypeError('Failed to fetch'), 'Could not save that.')).toBe(
       'Could not save that.',
