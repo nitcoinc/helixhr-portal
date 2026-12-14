@@ -2135,6 +2135,25 @@ class TestLeaveTodayDigests(IntegrationTestCase):
 		self.addCleanup(self._reset_guards_for, add_days(self.day, 1))
 		self.assertTrue([c for c in third if c[1] == [self.HR_A]])
 
+	def test_a_company_whose_leave_cannot_be_read_is_logged_and_retried_while_the_others_send(self):
+		self._leave(self.CO_A, "In A", self.day, self.day)
+		self._leave(self.CO_B, "In B", self.day, self.day)
+		real = reminders._on_leave_on
+
+		def broken_for_a(company, day):
+			if company == self.CO_A:
+				raise RuntimeError("leave table unreadable")
+			return real(company, day)
+
+		with patch.object(reminders, "_on_leave_on", side_effect=broken_for_a):
+			_, calls = self._tick()
+		self.assertEqual({c[2]["company"] for c in calls}, {self.CO_B})
+		self.assertFalse(frappe.cache.get_value(reminders.leave_today_guard_key(self.CO_A, self.day)))
+		self.assertTrue(frappe.cache.get_value(reminders.leave_today_guard_key(self.CO_B, self.day)))
+
+		_, retry = self._tick()
+		self.assertEqual({c[2]["company"] for c in retry}, {self.CO_A})
+
 	def test_the_guard_survives_a_cache_clear(self):
 		self._leave(self.CO_A, "Away", self.day, self.day)
 		self._tick()

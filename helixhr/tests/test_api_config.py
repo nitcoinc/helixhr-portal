@@ -593,6 +593,12 @@ class TestNotificationSetupApi(IntegrationTestCase):
 		self.assertEqual(self._setup_event("hr_leave_today")["state"], "Off")
 		self.assertIsNone(self._render("hr_leave_today"))
 
+	def test_saving_wording_for_an_off_by_default_event_does_not_switch_it_on(self):
+		frappe.db.delete("HelixHR Message Template", {"template_key": "hr_leave_today"})
+		save_message_template("hr_leave_today", hide_logo=1)
+		self.assertEqual(self._setup_event("hr_leave_today")["state"], "Off")
+		self.assertIsNone(self._render("hr_leave_today"))
+
 	def test_switching_an_off_by_default_event_on_makes_it_render(self):
 		frappe.db.delete("HelixHR Message Template", {"template_key": "hr_leave_today"})
 		save_message_template("hr_leave_today", is_enabled=1)

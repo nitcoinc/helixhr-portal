@@ -275,8 +275,17 @@ describe('toPlainError', () => {
     expect(toPlainError({ messages: ['Warning: low balance'] })).toBe('Warning: low balance')
   })
 
-  it('reads the error message, tags stripped, when there are no messages', () => {
-    expect(toPlainError({ messages: [], message: '<b>Bad</b>.' })).toBe('Bad.')
+  it('reads a plain string, tags stripped', () => {
+    expect(toPlainError('<b>Bad</b>.', 'Could not save that.')).toBe('Bad.')
+  })
+
+  it('keeps the caller\'s fallback when a network drop carries only JavaScript\'s own message', () => {
+    expect(toPlainError(new TypeError('Failed to fetch'), 'Could not save that.')).toBe(
+      'Could not save that.',
+    )
+    expect(toPlainError({ messages: [], message: 'Some error' }, 'Could not save that.')).toBe(
+      'Could not save that.',
+    )
   })
 
   it('returns the caller\'s fallback for nothing at all', () => {

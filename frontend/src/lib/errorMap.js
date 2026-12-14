@@ -183,17 +183,19 @@ const WARNING = /^\s*warning\b/i
  * 2026-11-06-001). Warnings only speak when nothing else did. No leave
  * patterns here: ERPNext's timesheet "overlaps with" would read as a leave
  * clash. `fallback` is what the action says when the failure carries no
- * sentence of its own. */
+ * sentence of its own: every server answer carries `.messages`, so an error
+ * without them is a network drop or a gateway page, and its `.message` is
+ * JavaScript's wording, not ours. */
 export function toPlainError(error, fallback = FALLBACK_ERROR) {
   const messages = (error?.messages ?? []).map(toPlainMessage).filter(Boolean)
   const refusals = messages.filter((m) => !WARNING.test(m))
   const chosen = refusals.at(-1) ?? messages.at(-1)
   // `<b>X</b>.` strips to "X ." -- close the gap before punctuation.
-  return (chosen ?? toPlainMessage(error?.message ?? (typeof error === 'string' ? error : ''))).replace(/\s+([.,;:])/g, '$1') || fallback
+  return (chosen ?? toPlainMessage(typeof error === 'string' ? error : '')).replace(/\s+([.,;:])/g, '$1') || fallback
 }
 
 export function toPlainLeaveError(error) {
-  const raw = toPlainError(error, '')
+  const raw = toPlainError(error, '') || toPlainMessage(error?.message ?? '')
   for (const { test, message } of PATTERNS) {
     const match = raw.match(test)
     if (match) return message(match)

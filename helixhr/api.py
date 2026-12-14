@@ -6622,8 +6622,9 @@ def _timesheet_step(doc, ptype, step, approver=False):
 	approver's.
 
 	`doc.check_permission(ptype)` is the check the step itself would have
-	made (`create` / `write` / `submit` / `cancel`), so Timesheet permission
-	is exactly what it was before the upgrade. Everything else the flag
+	made (`create` / `write` / `submit` / `cancel`); a submit or cancel also
+	needs `write`, because the save inside it asked for that too and the flag
+	turns that check off. Everything else the flag
 	skips on a Timesheet write: `Document.validate_higher_perm_levels`
 	(permlevel-1 `helixhr_decision_reason`, which the portal's own code sets
 	only on an approver's step and never takes from a request), and the
@@ -6632,6 +6633,8 @@ def _timesheet_step(doc, ptype, step, approver=False):
 	what it was in a `finally`.
 	"""
 	doc.check_permission(ptype)
+	if ptype in ("submit", "cancel"):
+		doc.check_permission("write")
 	previous = doc.flags.ignore_permissions
 	doc.flags.ignore_permissions = True
 	try:
@@ -10868,13 +10871,14 @@ def save_message_template(template_key, subject=None, body=None, is_enabled=None
 	wording-less row that carries just the opt-out."""
 	_assert_can_edit_email_templates()
 	rate_limit_per_user("save_message_template")
-	_message_event(template_key)
+	event = _message_event(template_key)
 
 	if frappe.db.exists("HelixHR Message Template", template_key):
 		doc = frappe.get_doc("HelixHR Message Template", template_key)
 	else:
 		doc = frappe.new_doc("HelixHR Message Template")
 		doc.template_key = template_key
+		doc.is_enabled = cint(event_is_enabled(event, None))
 
 	if subject is not None:
 		subject = subject.strip()

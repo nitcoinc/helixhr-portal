@@ -1530,7 +1530,7 @@ def _mailable(users):
 
 
 def _active_hr_managers():
-	"""Who receives `hr_overdue_summary` (R24): mailable HR Managers whose
+	"""Who receives `hr_overdue_summary` (R24) and `hr_leave_today`: mailable HR Managers whose
 	HR scope reaches some org (plan 2026-10-19-001 U3). `_summary_owners`
 	narrows each one's summary to that scope, so Leadership reads every
 	org's items and an HR Manager on [A] only A's."""

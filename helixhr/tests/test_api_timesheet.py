@@ -1896,6 +1896,25 @@ class TestTimesheetWritesPastTheProjectProbe(IntegrationTestCase):
 		self.assertEqual(ran, [])
 		self.assertFalse(doc.flags.ignore_permissions)
 
+	def test_an_approval_asks_for_submit_and_write_before_the_flag_turns_checks_off(self):
+		from frappe.model.document import Document
+
+		name = self._send()
+		frappe.set_user(MANAGER_USER)
+		real = Document.check_permission
+		asked = []
+
+		def spy(doc, permtype="read", permlevel=None):
+			if doc.doctype == "Timesheet":
+				asked.append((permtype, bool(doc.flags.ignore_permissions)))
+			return real(doc, permtype, permlevel)
+
+		with patch.object(Document, "check_permission", spy):
+			act_on_approval("Timesheet", name, "Approve", **_token("Timesheet", name))
+
+		self.assertIn(("submit", False), asked)
+		self.assertIn(("write", False), asked)
+
 	def test_the_flag_is_put_back_even_when_the_step_throws(self):
 		doc = frappe.new_doc("Timesheet")
 
