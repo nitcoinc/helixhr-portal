@@ -508,6 +508,8 @@ test.describe('employee', () => {
 
     for (let press = 0; press < 40; press += 1) {
       await page.keyboard.press('Tab')
+      // WebKit scrolls the focused field into view on the next frame.
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
       const covered = await page.evaluate(() => {
         const focused = document.activeElement as HTMLElement
         if (!focused || focused === document.body) return null

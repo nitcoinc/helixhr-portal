@@ -211,7 +211,8 @@ textarea {
 
 /* A focused or linked element scrolls to the viewport edge by default, where
    the sticky header, the fixed tab bar and a sticky action bar can cover it
-   (WCAG 2.4.11). The offsets are those bars' heights. */
+   (WCAG 2.4.11). The offsets are those bars' heights, with a little over for
+   WebKit, which stops its focus scroll short of the padding. */
 @media (max-width: 1023px) {
   html {
     scroll-padding-top: 4rem;
@@ -219,7 +220,7 @@ textarea {
   }
 
   html:has(.action-bar) {
-    scroll-padding-bottom: calc(7.5rem + env(safe-area-inset-bottom, 0px));
+    scroll-padding-bottom: calc(9rem + env(safe-area-inset-bottom, 0px));
   }
 }
 
