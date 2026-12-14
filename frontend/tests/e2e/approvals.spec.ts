@@ -1315,6 +1315,42 @@ test('Approvals search finds a decision older than the receipt and leaves the ba
   }
 })
 
+// A slow answer for "pat" must not land after, or beside, the answer for
+// "patel": the queue asks one question at a time, and the last one asked is
+// the last one answered.
+test('Approvals search: a slow earlier search never answers after the latest one', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'manager', 'this is the manager capability shape')
+  const events: string[] = []
+  await page.route('**/api/method/helixhr.api.get_my_approvals*', async (route) => {
+    const request = route.request()
+    const asked = request.postData()
+      ? request.postDataJSON()?.q
+      : new URL(request.url()).searchParams.get('q')
+    if (asked === 'pat' || asked === 'patel') {
+      events.push(`start ${asked}`)
+      if (asked === 'pat') await new Promise((resolve) => setTimeout(resolve, 1500))
+      const response = await route.fetch()
+      await route.fulfill({ response })
+      events.push(`end ${asked}`)
+      return
+    }
+    await route.continue()
+  })
+  await page.setViewportSize(DESKTOP)
+  await page.goto('/helixhr/approvals?view=queue')
+  const search = page.getByTestId('approvals-search')
+  await search.fill('pat')
+  await expect.poll(() => events).toContain('start pat')
+  await search.fill('patel')
+  await expect(page.getByTestId('approvals-search-hint')).toBeVisible({ timeout: 15000 })
+  await expect
+    .poll(() => events, { timeout: 15000 })
+    .toEqual(['start pat', 'end pat', 'start patel', 'end patel'])
+  await expect(page.getByTestId('approvals-search')).toHaveValue('patel')
+})
+
 // ── Plan 2026-10-31-001 U10 ───────────────────────────────────────────────
 // A manager's roster request in HR's queue. HR changes one of its people's
 // shifts directly after it was sent; Approve then applies nothing, says so

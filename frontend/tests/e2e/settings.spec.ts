@@ -145,6 +145,52 @@ test('Holiday list: a missing name is marked on its field, and Enter in Name sav
   expect(saves).toHaveLength(1)
 })
 
+test('Holiday list: removing a row keeps the other rows\' fields, and the saved rows carry no client id', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'hr', 'settings is an HR-only screen')
+
+  const saves: string[] = []
+  await page.route('**/api/method/helixhr.api.save_holiday_list', async (route) => {
+    saves.push(route.request().postData() || '')
+    await route.fulfill({ json: { message: {} } })
+  })
+  await page.goto('/helixhr/settings')
+  await page.getByTestId('settings-tab-holiday-lists').click()
+  await page.getByRole('button', { name: 'New holiday list' }).click()
+  const form = page.getByTestId('settings-holiday-list-form')
+  await form.getByRole('textbox', { name: 'Name (required)' }).fill('E2E keyed rows')
+  await form.getByLabel('From date').fill('2031-01-01')
+  await form.getByLabel('To date').fill('2031-12-31')
+
+  const rows = form.getByTestId('settings-holiday-row')
+  const names = ['First', 'Second', 'Third']
+  for (const [index, name] of names.entries()) {
+    await form.getByRole('button', { name: 'Add holiday' }).click()
+    await rows.nth(index).getByLabel('Date').fill(`2031-0${index + 1}-15`)
+    await rows.nth(index).getByLabel('Description').fill(name)
+  }
+  // Mark the Third row's own input: if the rows are keyed by position, the
+  // element that survives the removal is a different one.
+  await rows.nth(2).getByLabel('Description').evaluate((input) => {
+    ;(input as HTMLInputElement & { dataset: DOMStringMap }).dataset.mark = 'third'
+  })
+
+  await rows.nth(0).getByRole('button', { name: 'Remove First' }).click()
+  await expect(rows).toHaveCount(2)
+  await expect(rows.nth(0).getByLabel('Description')).toHaveValue('Second')
+  await expect(rows.nth(0).getByLabel('Date')).toHaveValue('2031-02-15')
+  const third = rows.nth(1).getByLabel('Description')
+  await expect(third).toHaveValue('Third')
+  await expect(third).toHaveAttribute('data-mark', 'third')
+
+  await form.getByRole('button', { name: 'Save' }).click()
+  await expect.poll(() => saves.length).toBe(1)
+  expect(saves[0]).toContain('Third')
+  expect(saves[0]).not.toContain('First')
+  expect(saves[0]).not.toContain('_id')
+})
+
 test('U2: the longest-single-request limit saves and shows on the row', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'hr', 'settings is an HR-only screen')
 

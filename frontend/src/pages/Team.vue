@@ -62,10 +62,33 @@ const team = createResource({
   makeParams: () => ({ week_start: weekStart.value }),
   auto: true,
 })
-watch(weekStart, () => team.fetch())
+// frappe-ui keeps whichever response landed last, so a late answer for an
+// earlier week must not replace the week on screen: both halves render from
+// the last payload that names the current week.
+const teamWeek = ref(null)
+watch(
+  () => team.data,
+  (data) => {
+    if (data?.week_start === weekStart.value) teamWeek.value = data
+  },
+)
+watch(weekStart, () => {
+  teamWeek.value = null
+  team.fetch()
+})
 const teamTimesheets = createResource({
   url: 'helixhr.api.get_my_team_timesheets',
   makeParams: () => ({ week_start: weekStart.value }),
+})
+const timesheetsWeek = ref(null)
+watch(
+  () => teamTimesheets.data,
+  (data) => {
+    if (data?.week_start === weekStart.value) timesheetsWeek.value = data
+  },
+)
+watch(weekStart, () => {
+  timesheetsWeek.value = null
 })
 // The timesheet half loads only when its tab is on screen: a manager who
 // lives on the leave grid never pays for the other feed.
@@ -77,16 +100,16 @@ watch(
   { immediate: true },
 )
 
-const days = computed(() => team.data?.days || [])
-const reports = computed(() => team.data?.reports || [])
-const outToday = computed(() => team.data?.out_today || [])
-const waitingCount = computed(() => team.data?.waiting_count || 0)
-const totalReports = computed(() => team.data?.total_reports || 0)
+const days = computed(() => teamWeek.value?.days || [])
+const reports = computed(() => teamWeek.value?.reports || [])
+const outToday = computed(() => teamWeek.value?.out_today || [])
+const waitingCount = computed(() => teamWeek.value?.waiting_count || 0)
+const totalReports = computed(() => teamWeek.value?.total_reports || 0)
 // The server's own answer once it has one -- it decided `out_today` from the
 // same comparison -- and this page's local calendar until then, so the
 // arrows and the label are right on the first painted frame.
 const isCurrentWeek = computed(() =>
-  team.data ? team.data.is_current_week : weekStart.value === mondayOf(today()),
+  teamWeek.value ? teamWeek.value.is_current_week : weekStart.value === mondayOf(today()),
 )
 const notShown = computed(() => Math.max(0, totalReports.value - reports.value.length))
 
@@ -117,9 +140,9 @@ const forbidden = computed(() =>
 
 // --- the timesheets tab (plan 2026-10-04-003 U4, R2) -----------------------
 
-const timesheetReports = computed(() => teamTimesheets.data?.reports || [])
+const timesheetReports = computed(() => timesheetsWeek.value?.reports || [])
 const timesheetNotShown = computed(
-  () => Math.max(0, (teamTimesheets.data?.total_reports || 0) - timesheetReports.value.length),
+  () => Math.max(0, (timesheetsWeek.value?.total_reports || 0) - timesheetReports.value.length),
 )
 
 /** The seven dates of the week, for the per-day strip: the payload carries
@@ -330,7 +353,7 @@ function outTodayLine(row) {
 // week's shading, and -- the part that made this a defect -- the anchored
 // block, whose "out today" and "N still waiting" are not week-scoped at all:
 // collapsing the region on a quiet week hid a manager's own decision queue.
-const noReports = computed(() => !!team.data && reports.value.length === 0)
+const noReports = computed(() => !!teamWeek.value && reports.value.length === 0)
 const emptyTitle = 'Nobody reports to you right now'
 const emptyBody =
   'The leave of the people who report to you shows up here. Ask HR if that looks wrong.'
@@ -403,6 +426,7 @@ const quietWeek = computed(() => !noReports.value && !hasLeave.value)
         v-if="tab === 'leaves'"
         section="team"
         :resource="team"
+        :loading="team.loading || (!teamWeek && !team.error)"
         :empty="noReports"
         :empty-title="emptyTitle"
         :empty-body="emptyBody"
@@ -656,6 +680,7 @@ const quietWeek = computed(() => !noReports.value && !hasLeave.value)
         v-else
         section="team-timesheets"
         :resource="teamTimesheets"
+        :loading="teamTimesheets.loading || (!timesheetsWeek && !teamTimesheets.error)"
         :empty="noReports"
         :empty-title="emptyTitle"
         empty-body="The weeks of the people who report to you show up here."

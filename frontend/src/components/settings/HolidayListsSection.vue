@@ -60,14 +60,20 @@ async function startEdit(row) {
     holidays: [],
   })
   const doc = await detail.submit(row.name)
-  form.holidays = (doc.holidays || []).map((h) => ({
-    holiday_date: h.holiday_date,
-    description: h.description || '',
-  }))
+  form.holidays = (doc.holidays || []).map((h) => holidayRow(h.holiday_date, h.description || ''))
+}
+
+// Rows are removable and editable, so each carries a client id to key on:
+// keyed by index, removing one row would hand its typed date and focus to
+// the next. The id is never sent (see `save`).
+let nextHolidayId = 0
+function holidayRow(holiday_date, description) {
+  nextHolidayId += 1
+  return { _id: nextHolidayId, holiday_date, description }
 }
 
 function addHoliday() {
-  form.holidays.push({ holiday_date: '', description: '' })
+  form.holidays.push(holidayRow('', ''))
 }
 
 function removeHoliday(index) {
@@ -100,7 +106,9 @@ async function submit() {
       from_date: form.from_date,
       to_date: form.to_date,
       weekly_off: form.weekly_off,
-      holidays: form.holidays.filter((h) => h.holiday_date),
+      holidays: form.holidays
+        .filter((h) => h.holiday_date)
+        .map(({ holiday_date, description }) => ({ holiday_date, description })),
     })
     editing.value = null
     emit('saved')
@@ -254,7 +262,7 @@ async function submit() {
         </div>
         <div
           v-for="(holiday, index) in form.holidays"
-          :key="index"
+          :key="holiday._id"
           class="mb-2 flex items-end gap-2"
           data-testid="settings-holiday-row"
         >

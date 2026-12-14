@@ -1644,6 +1644,17 @@ KTD4 — not because of a line count.
   the tab clears the interval, and the hidden -> visible transition costs
   exactly one catch-up read however many of `visibilitychange` and `focus`
   the platform delivers.
+- Stale answers. frappe-ui keeps whichever response landed last and cannot
+  abort one, so pages never render `resource.data` for a period they can
+  change. Week, month and year pages (Timesheet, Team, Attendance, Holidays)
+  keep a page-local `accepted` ref set only when the payload's echoed period
+  (`week_start`, `from_date`, `year`) is the one on screen; bindings,
+  `expected_modified` and the Save/Submit gate read `accepted`. Lists that
+  refetch on every search or chip (Directory, People, Roster) send one fetch
+  at a time through `lib/serialReload.js`, which re-runs once with the latest
+  params, as Approvals' `reloadQueue` does. `lib/useToday.js` is Home's
+  `today` ref: it is re-read when the page becomes visible, so an installed
+  app resumed the next morning shows the new day.
 - Three small pure modules joined the `lib/` layer in phase 3, each with its
   own vitest file: `lib/statusBadge.js` holds the status word table
   `StatusBadge.vue` renders (a `<script setup>` component cannot export, so the

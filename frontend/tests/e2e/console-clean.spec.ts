@@ -71,3 +71,28 @@ test('every route this identity can reach loads without a console error', async 
 
   expect(errors, `visited ${paths.join(', ')}\n${errors.join('\n')}`).toEqual([])
 })
+
+// A failed request is already on screen as AsyncState's retry panel, and the
+// section logs it once. Its rejection from the page's own fetch is not an
+// uncaught error, so nothing else may reach the console as one.
+test('a failed team load shows the retry panel and throws nothing', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'manager', 'Team is the manager capability shape')
+  const uncaught: string[] = []
+  page.on('pageerror', (error) => uncaught.push(error.message.split('\n')[0]))
+  page.on('console', (message) => {
+    if (message.type() === 'error' && /Uncaught \(in promise\)/.test(message.text())) {
+      uncaught.push(message.text().split('\n')[0])
+    }
+  })
+  await page.route('**/api/method/helixhr.api.get_my_team_week*', (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ exc_type: 'ValidationError', _server_messages: '[]' }),
+    }),
+  )
+  await page.goto('/helixhr/team')
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  expect(uncaught).toEqual([])
+})

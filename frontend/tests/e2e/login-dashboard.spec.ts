@@ -47,6 +47,38 @@ test.describe('employee', () => {
     await expect(leaveCard.getByText(/^[0-9](\.5)?$/)).toBeVisible()
   })
 
+  // Home's date is the user's company day, not the browser's. The browser is
+  // in Los Angeles at 12:00 on the 14th; the user's zone is Kolkata, where it
+  // is already 01:30 on the 15th.
+  test("the date on Home is the user's day, whatever zone the browser is in", async ({
+    browser,
+  }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('employee'), 'employee-only scenario')
+    const context = await browser.newContext({
+      storageState: 'tests/.auth/employee.json',
+      timezoneId: 'America/Los_Angeles',
+      locale: 'en-GB',
+    })
+    const page = await context.newPage()
+    await page.clock.install({ time: new Date('2026-12-14T20:00:00Z') })
+    await page.route('**/api/method/helixhr.api.get_portal_bootstrap*', async (route) => {
+      const response = await route.fetch()
+      const body = await response.json()
+      await route.fulfill({
+        response,
+        json: {
+          ...body,
+          message: { ...body.message, time_zone: 'Asia/Kolkata', today: '2026-12-15' },
+        },
+      })
+    })
+    await page.goto('/helixhr')
+    await expect(page.getByRole('heading', { name: 'Employee' })).toBeVisible()
+    await expect(page.getByText(/^Tuesday,? 15 December$/).first()).toBeVisible()
+    await expect(page.getByText(/Monday,? 14 December/)).toHaveCount(0)
+    await context.close()
+  })
+
   // P4-U5 scenario 6 / P4-R14. `ensure_celebration_fixtures` seeds one
   // colleague in the same company whose birthday is the 15th of whatever
   // month the run happens in, so this reads a name and a day off Home.

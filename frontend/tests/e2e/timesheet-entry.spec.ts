@@ -1,4 +1,4 @@
-import { test, expect, request, Browser, APIRequestContext } from './fixtures'
+import { test, expect, request, Browser, APIRequestContext, Page } from './fixtures'
 
 // P2-U6. Weekly entry, the copy actions, history, and the duplicate-action
 // protection -- everything the employee does *before* a manager sees the
@@ -609,6 +609,130 @@ test.describe.serial('timesheet entry', () => {
     expect(b!.y).toBeGreaterThan(a!.y + a!.height - 1)
     await page.getByRole('button', { name: 'Next month' }).click()
     await expect(page).toHaveURL(/\?month=\d{4}-\d{2}$/)
+    await context.close()
+  })
+
+  // frappe-ui keeps whichever response landed last. Two quick week changes
+  // whose answers cross must leave the page on the week it names, not on the
+  // week that happened to answer late. The first test's weeks are used:
+  // SOURCE_WEEK is a draft with hours, TARGET_WEEK is waiting on a manager.
+  async function holdWeek(page: Page, week: string, ms: number) {
+    await page.route('**/api/method/helixhr.api.get_my_week*', async (route) => {
+      const request = route.request()
+      const asked = request.postData()
+        ? request.postDataJSON()?.week_start
+        : new URL(request.url()).searchParams.get('week_start')
+      if (asked === week) {
+        await new Promise((resolve) => setTimeout(resolve, ms))
+      }
+      await route.continue()
+    })
+  }
+
+  async function weekHours(weekStart: string) {
+    const api = await admin()
+    const employee = await getValue(api, 'Employee', { user_id: 'employee@helixhr.test' }, 'name')
+    const sheets = await api.get(
+      '/api/method/frappe.client.get_list?doctype=Timesheet&filters=' +
+        encodeURIComponent(
+          JSON.stringify({ employee, start_date: weekStart, docstatus: ['!=', 2] }),
+        ) +
+        '&fields=' +
+        encodeURIComponent(JSON.stringify(['name', 'total_hours'])) +
+        '&limit_page_length=0',
+    )
+    const rows = (await sheets.json())?.message || []
+    await api.dispose()
+    return rows.map((row: { total_hours: number }) => row.total_hours)
+  }
+
+  test('a week that answers late does not replace the week the page is on, and Save still writes that week', async ({
+    browser,
+  }: {
+    browser: Browser
+  }) => {
+    test.setTimeout(60000)
+    const [before] = await weekHours(SOURCE_WEEK)
+    expect(before).toBeGreaterThan(0)
+    const context = await phone(browser)
+    const page = await context.newPage()
+    // Opens on the week after TARGET_WEEK; two steps back reach SOURCE_WEEK.
+    await page.goto(`/helixhr/timesheet/${addDays(TARGET_WEEK, 7)}`)
+    await expect(page.getByTestId('week-days')).toBeVisible({ timeout: 10000 })
+    await page.getByRole('button', { name: 'Previous week' }).click()
+    await expect(page).toHaveURL(new RegExp(`/timesheet/${TARGET_WEEK}$`))
+    await expect(page.getByTestId('week-banner')).toBeVisible()
+    await page.getByRole('button', { name: 'Previous week' }).click()
+    await expect(page).toHaveURL(new RegExp(`/timesheet/${SOURCE_WEEK}$`))
+    await expect(page.getByTestId('week-banner')).toHaveCount(0)
+    // The loading state hides the arrows, so the second change is Back then
+    // Forward: the earlier week is asked for, and the page moves on before
+    // it answers.
+    await holdWeek(page, TARGET_WEEK, 1500)
+    await page.goBack()
+    await expect(page).toHaveURL(new RegExp(`/timesheet/${TARGET_WEEK}$`))
+    await page.goForward()
+    await expect(page).toHaveURL(new RegExp(`/timesheet/${SOURCE_WEEK}$`))
+    const total = page.getByText(`${before} of 40 hours this week`)
+    await expect(total).toBeVisible({ timeout: 10000 })
+
+    // Let the held answer land, then check it changed nothing.
+    await page.waitForTimeout(2500)
+    await expect(page.getByTestId('week-banner')).toHaveCount(0)
+    await expect(total).toBeVisible()
+    const save = page.getByRole('button', { name: 'Save', exact: true })
+    await expect(save).toBeEnabled()
+    await save.click()
+    await expect(page.getByText('Saved just now')).toBeVisible({ timeout: 10000 })
+
+    expect(await weekHours(SOURCE_WEEK)).toEqual([before])
+    await context.close()
+  })
+
+  test('the banner and the change token stay on the current week when the earlier week lands last', async ({
+    browser,
+  }: {
+    browser: Browser
+  }) => {
+    test.setTimeout(60000)
+    const context = await phone(browser)
+    const page = await context.newPage()
+    await page.goto(`/helixhr/timesheet/${addDays(SOURCE_WEEK, -7)}`)
+    await expect(page.getByTestId('week-days')).toBeVisible({ timeout: 10000 })
+    await page.getByRole('button', { name: 'Next week' }).click()
+    await expect(page).toHaveURL(new RegExp(`/timesheet/${SOURCE_WEEK}$`))
+    await page.getByRole('button', { name: 'Next week' }).click()
+    await expect(page).toHaveURL(new RegExp(`/timesheet/${TARGET_WEEK}$`))
+    await holdWeek(page, SOURCE_WEEK, 1500)
+    await page.goBack()
+    await expect(page).toHaveURL(new RegExp(`/timesheet/${SOURCE_WEEK}$`))
+    await page.goForward()
+    await expect(page).toHaveURL(new RegExp(`/timesheet/${TARGET_WEEK}$`))
+    const banner = page.getByTestId('week-banner')
+    await expect(banner).toContainText('Waiting for', { timeout: 10000 })
+    await page.waitForTimeout(2000)
+    await expect(banner).toContainText('Waiting for')
+
+    // Recall carries the week's own `modified`; the request is stopped before
+    // it changes anything, so the week stays pending for the next test.
+    let sent: string | undefined
+    await page.route('**/api/method/helixhr.api.recall_my_week*', (route) => {
+      sent = route.request().postDataJSON()?.expected_modified
+      return route.abort()
+    })
+    await banner.getByRole('button', { name: 'Recall week' }).click()
+    await expect.poll(() => sent).toBeTruthy()
+
+    const api = await admin()
+    const employee = await getValue(api, 'Employee', { user_id: 'employee@helixhr.test' }, 'name')
+    const modified = await getValue(
+      api,
+      'Timesheet',
+      { employee, start_date: TARGET_WEEK, docstatus: ['!=', 2] },
+      'modified',
+    )
+    expect(String(modified).slice(0, 19)).toBe(String(sent).slice(0, 19))
+    await api.dispose()
     await context.close()
   })
 })

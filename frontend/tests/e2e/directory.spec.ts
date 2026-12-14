@@ -106,6 +106,55 @@ test.describe('employee', () => {
     expect(box!.height).toBeGreaterThanOrEqual(44)
   })
 
+  test('changing the department chip during a slow search leaves the list matching the chip and the latest query', async ({
+    page,
+  }) => {
+    const people = [
+      { name: 'HR-EMP-A', employee_name: 'Maya Sales', initials: 'MS', department: 'Sales' },
+      { name: 'HR-EMP-B', employee_name: 'Mark Ops', initials: 'MO', department: 'Ops' },
+    ]
+    const departments = [
+      { name: 'Sales', count: 1 },
+      { name: 'Ops', count: 1 },
+    ]
+    const asked: string[] = []
+    await page.route('**/api/method/helixhr.api.get_directory*', async (route) => {
+      const request = route.request()
+      const params = request.postData()
+        ? request.postDataJSON()
+        : Object.fromEntries(new URL(request.url()).searchParams)
+      asked.push(`${params.query || ''}|${params.department || ''}`)
+      // The search for "ma" is the slow one.
+      if (params.query === 'ma' && !params.department) {
+        await new Promise((resolve) => setTimeout(resolve, 1500))
+      }
+      const shown = people.filter(
+        (person) =>
+          (!params.department || person.department === params.department) &&
+          (!params.query || person.employee_name.toLowerCase().includes(params.query)),
+      )
+      await route.fulfill({
+        json: { message: { people: shown, total: shown.length, departments } },
+      })
+    })
+
+    await page.goto('/helixhr/directory')
+    await expect(page.getByText('Maya Sales')).toBeVisible()
+    await page.getByLabel('Search').fill('ma')
+    await expect.poll(() => asked.includes('ma|')).toBe(true)
+    await page
+      .getByRole('group', { name: 'Filter the directory by department' })
+      .getByRole('button', { name: /^Ops/ })
+      .click()
+
+    await expect(page.getByText('Mark Ops')).toBeVisible({ timeout: 10000 })
+    // Let the slow answer land; it must not bring Maya back.
+    await page.waitForTimeout(2500)
+    await expect(page.getByText('Mark Ops')).toBeVisible()
+    await expect(page.getByText('Maya Sales')).toHaveCount(0)
+    expect(asked.at(-1)).toBe('ma|Ops')
+  })
+
   // U16 (ED-17, EP-20). A colleague HR has filed nothing for -- no role, no
   // department, no manager, no work email -- is a name on a card: no empty
   // footer band under it and no "Role not published" filler line. The filed

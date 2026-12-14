@@ -28,6 +28,7 @@ import {
 import { opDate } from '@/lib/rosterDraft'
 import { FALLBACK_ERROR, toPlainMessage } from '@/lib/errorMap'
 import { notify } from '@/lib/notify'
+import { serialReload } from '@/lib/serialReload'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
 import { WEEKDAYS } from '@/lib/week'
 
@@ -56,8 +57,8 @@ const start = ref(0)
 // Bumped by every draft write (a save starting or landing, a submit). The
 // roster fetch notes it when it starts, so a payload asked for before a
 // write cannot put an older draft back (see the `roster.data` watcher).
-// frappe-ui keeps whichever fetch lands last, so two overlapping fetches can
-// still land out of order; that is the grid's existing behaviour too.
+// frappe-ui keeps whichever fetch lands last, so every fetch goes through
+// `reloadRoster`, which never has two in flight.
 let draftEpoch = 0
 let rosterEpoch = 0
 
@@ -72,9 +73,10 @@ const roster = createResource({
       start: start.value,
     }
   },
-  auto: true,
 })
-watch([weekStart, mode, query, start], () => roster.fetch())
+const reloadRoster = serialReload(() => roster.reload())
+reloadRoster()
+watch([weekStart, mode, query, start], () => reloadRoster())
 
 function setMode(value) {
   if (mode.value === value) return
@@ -400,7 +402,7 @@ watch(canRequest, (value) => value && recent.fetch(), { immediate: true })
 async function reloadQuietly() {
   refreshing.value = true
   try {
-    await Promise.all([roster.reload(), canRequest.value ? recent.reload() : null])
+    await Promise.all([reloadRoster(), canRequest.value ? recent.reload() : null])
   } catch {
     // AsyncState shows a failed load.
   } finally {
@@ -507,7 +509,7 @@ const refreshing = ref(false)
 async function onChanged() {
   refreshing.value = true
   try {
-    await roster.reload()
+    await reloadRoster()
   } finally {
     refreshing.value = false
   }

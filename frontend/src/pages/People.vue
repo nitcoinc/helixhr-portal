@@ -15,6 +15,7 @@ import { formatDate, isDueBy } from '@/lib/dates'
 import { FALLBACK_ERROR, toPlainMessage } from '@/lib/errorMap'
 import { notify } from '@/lib/notify'
 import { employeeNumberAddsNothing, fieldOptions, filterByField, sortRows } from '@/lib/lists'
+import { serialReload } from '@/lib/serialReload'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
 import { ariaSortValue, sortArrow, sortMessage } from '@/lib/sortAria'
 import { useIsDesktop } from '@/lib/useIsDesktop'
@@ -57,9 +58,12 @@ const results = createResource({
     limit: LIMIT,
     status: includeLeft.value ? 'all' : undefined,
   }),
-  auto: true,
 })
-watch(includeLeft, () => results.reload())
+// Search and the include-left toggle can overlap; one fetch at a time keeps
+// the list matching the last question asked.
+const reloadResults = serialReload(() => results.reload())
+reloadResults()
+watch(includeLeft, () => reloadResults())
 
 // The server ignores a query under 2 characters (_PEOPLE_SEARCH_QUERY_MIN),
 // so a shorter one asks the same question as none, and an unchanged one is
@@ -68,7 +72,7 @@ const debounced = useDebouncedSearch((value) => {
   const next = value.trim().length >= 2 ? value.trim() : ''
   if (next === search.value) return
   search.value = next
-  results.reload()
+  return reloadResults()
 })
 watch(query, debounced.search)
 

@@ -168,7 +168,7 @@ const dayTabs = computed(() =>
 const weekTotal = computed(() => roundHours(days.value.reduce((sum, day) => sum + day.total, 0)))
 
 function loadFromServer() {
-  lines.value = linesFrom(week.data?.timesheet?.rows, monday.value)
+  lines.value = linesFrom(accepted.value?.timesheet?.rows, monday.value)
   savedSnapshot = snapshot()
   error.value = ''
   if (!days.value.some((day) => day.iso === selectedDate.value)) {
@@ -176,8 +176,20 @@ function loadFromServer() {
     selectedDate.value = days.value.some((day) => day.iso === now) ? now : monday.value
   }
 }
-watch(() => week.data, loadFromServer)
+// frappe-ui keeps whichever response landed last, so two quick week changes
+// can leave `week.data` on the earlier week. Everything on screen, and every
+// write, reads `accepted`: the last answer that names the week on screen.
+const accepted = ref(null)
+watch(
+  () => week.data,
+  (data) => {
+    if (data?.week_start !== monday.value) return
+    accepted.value = data
+    loadFromServer()
+  },
+)
 watch(monday, () => {
+  accepted.value = null
   savedAt.value = null
   copyNote.value = ''
   week.reload()
@@ -309,24 +321,24 @@ function startCopyPreviousWeek() {
 
 // --- state, validation, actions -----------------------------------------
 
-const workflowState = computed(() => week.data?.timesheet?.workflow_state)
+const workflowState = computed(() => accepted.value?.timesheet?.workflow_state)
 const isReadOnly = computed(
   () =>
     !!workflowState.value &&
     workflowState.value !== 'Draft' &&
     workflowState.value !== 'Sent Back',
 )
-const approverName = computed(() => week.data?.approver_name || '')
+const approverName = computed(() => accepted.value?.approver_name || '')
 
 // The server's answer, the same one Past weeks reads. It used to be a literal
 // 40 here and `full_week_hours` there, which is two answers to one question.
-const fullWeekHours = computed(() => week.data?.full_week_hours ?? DEFAULT_FULL_WEEK_HOURS)
+const fullWeekHours = computed(() => accepted.value?.full_week_hours ?? DEFAULT_FULL_WEEK_HOURS)
 
 // The manager's reason arrives with the week itself. It used to be read here
 // with `frappe.client.get_list` on Comment, which the Employee Self Service
 // role cannot read: the call 403'd every time, so the page told the employee
 // their week was sent back and never told them why.
-const rejectionComment = computed(() => week.data?.timesheet?.rejection_comment)
+const rejectionComment = computed(() => accepted.value?.timesheet?.rejection_comment)
 
 /** Said before Save is pressed rather than after the server refuses, in the
  * same words the server uses (P2-U6 step 3). The server still decides. */
@@ -342,7 +354,9 @@ const issues = computed(() => {
   return found
 })
 
-const canWrite = computed(() => !isReadOnly.value && !issues.value.length && !submitting.value)
+const canWrite = computed(
+  () => !!accepted.value && !isReadOnly.value && !issues.value.length && !submitting.value,
+)
 
 const save = createResource({ url: 'helixhr.api.save_my_week', method: 'POST' })
 const submit = createResource({ url: 'helixhr.api.submit_my_week', method: 'POST' })
@@ -351,9 +365,9 @@ const recalling = ref(false)
 
 // --- change requests on approved weeks (plan 2026-10-04-003 U3) ----------
 
-const changeRequest = computed(() => week.data?.change)
-const declinedChange = computed(() => week.data?.declined_change)
-const changeable = computed(() => week.data?.changeable)
+const changeRequest = computed(() => accepted.value?.change)
+const declinedChange = computed(() => accepted.value?.declined_change)
+const changeable = computed(() => accepted.value?.changeable)
 const confirmChange = ref(false)
 const changeComment = ref('')
 const raisingChange = ref(false)
@@ -385,7 +399,7 @@ async function sendChangeRequest() {
     await raiseChange.submit({
       week_start: monday.value,
       comment: changeComment.value,
-      expected_modified: week.data?.timesheet?.modified || undefined,
+      expected_modified: accepted.value?.timesheet?.modified || undefined,
     })
     confirmChange.value = false
     changeComment.value = ''
@@ -420,7 +434,7 @@ async function recallWeek() {
   try {
     await recall.submit({
       week_start: monday.value,
-      expected_modified: week.data?.timesheet?.modified || undefined,
+      expected_modified: accepted.value?.timesheet?.modified || undefined,
     })
     await reloadWeek()
   } catch (e) {
@@ -462,7 +476,7 @@ async function submitWeek() {
     await submit.submit({
       week_start: monday.value,
       rows: JSON.stringify(serialize()),
-      expected_modified: week.data?.timesheet?.modified || undefined,
+      expected_modified: accepted.value?.timesheet?.modified || undefined,
     })
     await reloadWeek()
     savedAt.value = Date.now()
@@ -592,6 +606,7 @@ const savedLabel = computed(() => {
     <AsyncState
       section="timesheet-week"
       :resource="week"
+      :loading="week.loading || (!accepted && !week.error)"
       :empty="false"
       skeleton="field"
       skeleton-height="h-56"
@@ -615,7 +630,7 @@ const savedLabel = computed(() => {
           </button>
           <div class="flex min-w-0 flex-wrap items-center justify-center gap-x-2">
             <span class="tabular text-center font-semibold text-white">
-              {{ formatDateRange(monday, week.data?.week_end) }}
+              {{ formatDateRange(monday, accepted?.week_end) }}
             </span>
             <StatusBadge
               v-if="workflowState"
@@ -693,7 +708,7 @@ const savedLabel = computed(() => {
            and holds the week-level action. -->
       <div class="hidden lg:mb-4 lg:flex lg:items-center lg:justify-between lg:gap-4">
         <h2 class="type-section text-ink-gray-9">
-          Week of {{ formatDateRange(monday, week.data?.week_end) }}
+          Week of {{ formatDateRange(monday, accepted?.week_end) }}
         </h2>
         <Button
           v-if="!isReadOnly"

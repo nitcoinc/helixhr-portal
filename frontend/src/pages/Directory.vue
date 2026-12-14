@@ -8,6 +8,7 @@ import AsyncState from '@/components/AsyncState.vue'
 import Icon from '@/components/Icon.vue'
 import SearchField from '@/components/SearchField.vue'
 import SegmentedChips from '@/components/SegmentedChips.vue'
+import { serialReload } from '@/lib/serialReload'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
 import { useIsDesktop } from '@/lib/useIsDesktop'
 
@@ -41,8 +42,11 @@ const directory = createResource({
     department: department.value || undefined,
     limit: pageLimit.value,
   }),
-  auto: true,
 })
+// Search, chips and Show more all change the question while an answer may
+// still be coming; one fetch at a time keeps the list matching the last one.
+const reloadDirectory = serialReload(() => directory.reload())
+reloadDirectory()
 
 // Typing is not a request per keystroke: the field stays instant and the
 // server hears one question when the person stops typing.
@@ -54,7 +58,7 @@ const debounced = useDebouncedSearch((value) => {
   if (next === search.value) return
   search.value = next
   pageLimit.value = PAGE
-  directory.reload()
+  return reloadDirectory()
 })
 watch(query, debounced.search)
 // Picked again while already on the directory: same page, new query.
@@ -76,13 +80,13 @@ const moreCount = computed(() => Math.max(0, total.value - rows.value.length))
 
 function showMore() {
   pageLimit.value = Math.min(MAX_PAGE, pageLimit.value + PAGE)
-  directory.reload()
+  reloadDirectory()
 }
 
 function filterByDepartment(value) {
   department.value = value
   pageLimit.value = PAGE
-  directory.reload()
+  reloadDirectory()
 }
 
 /** One run of cards per department, in the order the server sent the people
