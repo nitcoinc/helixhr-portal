@@ -37,6 +37,7 @@ from helixhr.api import (
 from helixhr.patches.v1_0 import active_manager_workflow_conditions
 from helixhr.tests.test_api_approvals import token
 from helixhr.tests.utils import (
+	apply_timesheet_workflow,
 	ensure_baseline_company,
 	ensure_holiday_list_assignment,
 	ensure_holiday_list_assignment_from,
@@ -189,7 +190,7 @@ class _CrossCompanyCase(IntegrationTestCase):
 		name = save_my_week(
 			str(monday), json.dumps([{"date": str(monday), "project": self.project, "hours": 4, "note": ""}])
 		)
-		apply_workflow({"doctype": "Timesheet", "name": name}, "Submit")
+		apply_timesheet_workflow(name, "Submit")
 		frappe.set_user("Administrator")
 		self.addCleanup(self._remove, "Timesheet", name)
 		return name

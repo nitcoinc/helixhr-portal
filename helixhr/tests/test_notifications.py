@@ -9,10 +9,12 @@ from frappe.model.workflow import apply_workflow
 from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, today
 
+from helixhr.api import _timesheet_step
 from helixhr.events import HR_REPLY_SUBJECT_PREFIX, helixhr_date, helixhr_state_words
 from helixhr.tests.utils import (
 	EMPLOYEE_USER,
 	MANAGER_USER,
+	apply_timesheet_workflow,
 	ensure_holiday_list_assignment,
 	ensure_hr_manager_user,
 	ensure_leave_allocation,
@@ -188,8 +190,8 @@ class TestNotifications(IntegrationTestCase):
 			}
 		)
 		doc.user = EMPLOYEE_USER
-		doc.insert()
-		apply_workflow({"doctype": "Timesheet", "name": doc.name}, "Submit")
+		_timesheet_step(doc, "create", doc.insert)
+		apply_timesheet_workflow(doc.name, "Submit")
 
 		before = self._unread_count(EMPLOYEE_USER)
 
@@ -203,7 +205,7 @@ class TestNotifications(IntegrationTestCase):
 				"content": "Please add a task",
 			}
 		).insert(ignore_permissions=True)
-		apply_workflow({"doctype": "Timesheet", "name": doc.name}, "Send Back")
+		apply_timesheet_workflow(doc.name, "Send Back")
 
 		after = self._unread_count(EMPLOYEE_USER)
 		self.assertGreater(after, before)
@@ -957,7 +959,7 @@ class TestHrQueueEmails(IntegrationTestCase):
 			"Timesheet", {"employee": self.employee_name, "start_date": str(monday)}, "name"
 		)
 		frappe.set_user(MANAGER_USER)
-		apply_workflow({"doctype": "Timesheet", "name": timesheet}, "Approve")
+		apply_timesheet_workflow(timesheet, "Approve")
 		frappe.set_user(self.EMAIL_EMPLOYEE_USER)
 		return monday, timesheet
 

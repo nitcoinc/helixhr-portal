@@ -104,7 +104,30 @@ def ensure_test_company():
 			ignore_permissions=True
 		)
 	create_test_company(TEST_COMPANY, "TC")
+	ensure_test_currency_exchange()
 	return TEST_COMPANY
+
+
+def ensure_test_currency_exchange():
+	"""The test companies are USD on a site whose default currency is INR, and
+	a new Timesheet takes the site default. ERPNext v16.62 refuses to submit a
+	Timesheet whose currency differs from its company's without a Currency
+	Exchange record, and `update_cost` converts the activity cost the same
+	way. A rate of 1 is the record its own error message asks for; the tests
+	book hours, never money."""
+	if frappe.db.exists("Currency Exchange", {"from_currency": "INR", "to_currency": "USD"}):
+		return
+	frappe.get_doc(
+		{
+			"doctype": "Currency Exchange",
+			"date": "2000-01-01",
+			"from_currency": "INR",
+			"to_currency": "USD",
+			"exchange_rate": 1,
+			"for_buying": 1,
+			"for_selling": 1,
+		}
+	).insert(ignore_permissions=True)
 
 
 def ensure_holiday_list_assignment(company):
@@ -2871,3 +2894,14 @@ def clock_at(instant):
 		side_effect=lambda zone: instant.astimezone(ZoneInfo(zone)),
 	):
 		yield
+
+
+def apply_timesheet_workflow(name, action):
+	"""Run a Timesheet workflow action the way the portal does: Timesheet
+	permission checked, ERPNext's project/task probe skipped. A raw
+	`apply_workflow` as a plain employee or manager is refused by that probe
+	since ERPNext v16.60 (see `helixhr.api._timesheet_step`)."""
+	from helixhr.api import _timesheet_workflow
+
+	return _timesheet_workflow(frappe.get_doc("Timesheet", name), action)
+
