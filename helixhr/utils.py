@@ -3222,18 +3222,98 @@ def set_security_headers(response=None, request=None):
 		response.headers.setdefault("Strict-Transport-Security", HSTS_HEADER)
 
 	_force_download_portal_attachment(response, request)
+	_harden_portal_shell(response, request)
+
+
+# The portal shell's script-controlling policy, sent Report-Only: a violation
+# is reported to the browser's console and its `securitypolicyviolation`
+# event (which the e2e suite counts), nothing is blocked. Enforcing it waits
+# on a production soak and a decision about a report receiver. `style-src`
+# keeps 'unsafe-inline' and `img-src` allows https because the sandboxed
+# `srcdoc` email previews inherit this policy. `frame-ancestors` is not
+# repeated: the enforced header in SECURITY_HEADERS already carries it.
+PORTAL_CSP_REPORT_ONLY = (
+	"default-src 'self'; "
+	"script-src 'nonce-{nonce}' 'strict-dynamic' 'report-sample'; "
+	"style-src 'self' 'unsafe-inline'; "
+	"img-src 'self' data: blob: https:; "
+	"font-src 'self'; "
+	"connect-src 'self'; "
+	"frame-src 'self'; "
+	"worker-src 'none'; "
+	"manifest-src 'self'; "
+	"object-src 'none'; "
+	"base-uri 'none'; "
+	"form-action 'self'"
+)
+
+
+_PORTAL_API_PREFIXES = tuple(f"/api{version}/method/helixhr." for version in ("", "/v1", "/v2"))
+
+
+def suppress_portal_tracebacks():
+	"""`before_request` hook. Frappe puts a full Python traceback in the JSON
+	of any refused or failed call when System Settings `allow_error_traceback`
+	is on (its default) and the caller is a System User -- which every portal
+	employee is. That leaks file paths, code and exception text to a phone.
+
+	Sets Frappe's own per-request `disable_traceback` flag (the one its CSRF
+	and permission paths use) for portal API calls only. Desk keeps the site
+	setting for administrators who debug there; `preflight` warns while it is
+	on. The traceback still goes to the Error Log, not the browser.
+	"""
+	path = getattr(getattr(frappe.local, "request", None), "path", "") or ""
+	# Frappe serves the same whitelisted methods under /api, /api/v1 and /api/v2.
+	if path.startswith(_PORTAL_API_PREFIXES):
+		frappe.local.flags.disable_traceback = True
+
+
+def _harden_portal_shell(response, request):
+	"""Headers only the portal's HTML shell gets: it carries the signed-in
+	user's bootstrap and a per-request nonce, so no cache may keep it, and
+	its scripts are held to a nonce-based Content-Security-Policy.
+
+	Frappe already sends `no-store` on the shell; setting it here only covers
+	a proxy that drops it, and never overwrites a stricter value one sets.
+	Desk pages and every other response are left alone: Desk's own inline
+	bootstrap would need `'unsafe-inline'`, which defeats the policy.
+	"""
+	path = getattr(request, "path", "") or ""
+	if path != "/helixhr" and not path.startswith("/helixhr/"):
+		return
+	if (getattr(response, "mimetype", "") or "") != "text/html":
+		return
+	response.headers.setdefault("Cache-Control", "no-store")
+	# `get_context` in `www/helixhr.py` sets the nonce when it renders the
+	# page; without one there is no matching policy to write.
+	nonce = getattr(frappe.local, "helixhr_csp_nonce", None)
+	if nonce:
+		response.headers.setdefault(
+			"Content-Security-Policy-Report-Only", PORTAL_CSP_REPORT_ONLY.format(nonce=nonce)
+		)
+
+
+# Doctypes a portal user uploads files to: HR Request attachments, and the
+# HR documents everyone in scope opens. Both are served as downloads that
+# no cache keeps.
+PORTAL_ATTACHMENT_DOCTYPES = frozenset({"HR Request", "HelixHR Document Link"})
 
 
 def _force_download_portal_attachment(response, request):
-	"""A file an employee uploaded through the portal is a document to keep,
-	never a page to render: served inline from the site's own origin, a
-	crafted file would run in the site's security context.
+	"""A file the portal serves from `/private/files/` -- an HR Request
+	attachment or an HR document -- is a document to keep, never a page to
+	render: served inline from the site's own origin, a crafted file would
+	run in the site's security context. It is also never cached: Frappe's
+	`send_private_file` has already allowed the browser to keep it for an
+	hour, and a shared phone must not hold a payslip or a medical note after
+	sign-out, so this *overwrites* that `Cache-Control` with
+	`private, no-store`.
 
-	Scoped to files attached to HR Request -- the only doctype the portal
-	uploads to -- so Desk's own inline previews of everything else are
-	untouched. Frappe's `FORCE_DOWNLOAD_EXTENSIONS` already covers SVG,
-	HTML and XML for every site; the upload policy refuses those outright,
-	and this covers the five types that policy does allow.
+	Scoped to files attached to `PORTAL_ATTACHMENT_DOCTYPES` so Desk's own
+	inline previews and cache rules for everything else are untouched.
+	Frappe's `FORCE_DOWNLOAD_EXTENSIONS` already covers SVG, HTML and XML for
+	every site; the upload policy refuses those outright, and this covers
+	the types that policy does allow.
 	"""
 	path = getattr(request, "path", "") or ""
 	if not path.startswith("/private/files/"):
@@ -3243,17 +3323,18 @@ def _force_download_portal_attachment(response, request):
 		# return: Frappe reuses one `file_url` across rows with identical
 		# content, so two employees uploading the same PDF share it and a
 		# single-row read can answer with somebody else's attachment. Any
-		# row saying HR Request is enough to force the download.
+		# row saying a portal doctype is enough to force the download.
 		attached = frappe.get_all("File", filters={"file_url": path}, pluck="attached_to_doctype")
 	except Exception:
 		# after_request runs outside the request's own error handling; a
 		# lookup failure must never replace a served file with a 500.
 		return
-	if "HR Request" not in attached:
+	if not PORTAL_ATTACHMENT_DOCTYPES.intersection(attached):
 		return
 
 	filename = os.path.basename(path)
 	response.headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quote(filename)}"
+	response.headers["Cache-Control"] = "private, no-store"
 
 
 @contextmanager

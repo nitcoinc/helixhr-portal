@@ -2086,6 +2086,18 @@ Not a check, but part of going live: to surface a document on the Documents page
 optional `company` (scopes it to one company; leave blank for all) and `description`. No app
 code change is needed for a new link.
 
+## "Where did the traceback go?" Portal errors are logged, not sent
+
+Portal API calls never put `exc` or a traceback in their JSON, even with System Settings
+`allow_error_traceback` on. `utils.suppress_portal_tracebacks` (a `before_request` hook) sets
+Frappe's per-request `disable_traceback` flag for paths starting `/api/method/helixhr.`. To see why a
+call failed, open **Error Log** in Desk: the full trace is there, and `bulk approve` and celebration
+template failures log a titled row of their own. A `bench serve` dev server forces tracebacks on
+whatever this flag says (`frappe._dev_server`), so e2e cannot show the suppression: it is a Python
+test (`TestPortalTracebackSuppression`) plus a production check. On each production site, trigger one
+refused portal call and confirm its JSON has no `exc`. Desk is unchanged; `preflight` WARNs
+(`Error tracebacks`) while the setting is on.
+
 ## Documents: uploads, the default-Company trap, and Desk edits
 
 - HR publishes from Portal -> Documents -> Upload document. On a site whose System Settings still

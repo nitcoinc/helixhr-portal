@@ -1,4 +1,4 @@
-import { test, expect, request, type APIRequestContext, type Page } from '@playwright/test'
+import { test, expect, request, type APIRequestContext, type Page } from './fixtures'
 
 // P7-U5 / P7-R1-R3. Administer a project end to end -- HR-scoped in this
 // suite (an HR Manager resolves to the "company" branch of

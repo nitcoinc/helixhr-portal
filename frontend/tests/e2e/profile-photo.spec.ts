@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page } from './fixtures'
 
 // Plan 2026-09-30-001 U5. The employee sets, replaces and removes their own
 // photo from the Profile identity band; every avatar falls back to the

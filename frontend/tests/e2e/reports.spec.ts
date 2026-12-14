@@ -1,4 +1,4 @@
-import { test, expect, request, type APIRequestContext, type Page } from '@playwright/test'
+import { test, expect, request, type APIRequestContext, type Page } from './fixtures'
 
 // Plan 2026-10-04-001 U3/U4: the catalog-driven Reports page.
 //   /helixhr/reports          catalog from `get_report_catalog`

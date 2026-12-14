@@ -355,8 +355,11 @@ class TestPortalLeaveApi(IntegrationTestCase):
 		).insert(ignore_permissions=True)
 
 		frappe.set_user(EMPLOYEE_USER)
-		with self.assertRaises(frappe.PermissionError):
+		with self.assertRaises(frappe.DoesNotExistError) as foreign:
 			withdraw_my_leave(other.name)
+		with self.assertRaises(frappe.DoesNotExistError) as missing:
+			withdraw_my_leave("HR-LAP-NOPE-0001")
+		self.assertEqual(str(foreign.exception), str(missing.exception))
 
 		frappe.set_user("Administrator")
 		self.assertTrue(frappe.db.exists("Leave Application", other.name))
@@ -499,8 +502,11 @@ class TestPortalLeaveApi(IntegrationTestCase):
 		).insert(ignore_permissions=True)
 
 		frappe.set_user(EMPLOYEE_USER)
-		with self.assertRaises(frappe.PermissionError):
+		with self.assertRaises(frappe.DoesNotExistError) as foreign:
 			get_my_leave_detail(other.name)
+		with self.assertRaises(frappe.DoesNotExistError) as missing:
+			get_my_leave_detail("HR-LAP-NOPE-0001")
+		self.assertEqual(str(foreign.exception), str(missing.exception))
 
 	def test_the_list_is_bounded_and_reports_the_true_total(self):
 		# Earlier methods deliberately leave submitted Casual Leave records on

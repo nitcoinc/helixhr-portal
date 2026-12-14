@@ -216,6 +216,16 @@ export function setMyPhoto(url) {
   if (state.employee) state.employee = { ...state.employee, photo_url: url || null }
 }
 
+// Other open portal tabs leave with this one. Without it a second tab keeps
+// the signed-out user's pages on screen -- and in bfcache -- until its next
+// call happens to fail.
+const sessionChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('helixhr-session') : null
+if (sessionChannel) {
+  sessionChannel.onmessage = () => {
+    window.location.href = '/login'
+  }
+}
+
 export async function signOut() {
   // POST, explicitly. Frappe's `logout` is a POST-only whitelisted method and
   // refuses a GET with `PermissionError: Not permitted` -- and `call()` only
@@ -235,5 +245,6 @@ export async function signOut() {
   // KTD13: the next person at this browser starts with none of this
   // account's recents or rail state.
   clearViewerStorage()
+  sessionChannel?.postMessage('signed-out')
   window.location.href = '/login'
 }

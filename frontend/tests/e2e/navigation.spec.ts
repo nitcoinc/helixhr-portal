@@ -1,4 +1,4 @@
-import { test, expect, request } from '@playwright/test'
+import { test, expect, request } from './fixtures'
 
 // Every other spec in this suite reaches its page with page.goto('/helixhr/<x>').
 // That is why a portal whose App.vue was nothing but <router-view /> -- no side

@@ -1,4 +1,4 @@
-import { test, expect, request, APIRequestContext, Page } from '@playwright/test'
+import { test, expect, request, APIRequestContext, Page } from './fixtures'
 
 // P3-U6 scenarios 1 and 2 / P3-AE7, P3-AE8. The two halves of "Fix a day" in
 // a real browser: the employee raising a request and seeing who has it, and

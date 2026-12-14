@@ -1,4 +1,4 @@
-import { test, expect, request, APIRequestContext, Locator } from '@playwright/test'
+import { test, expect, request, APIRequestContext, Locator } from './fixtures'
 
 // P2-U7. The two things the Python suite cannot prove: that the evidence is
 // on screen *before* the decision is available (P2-AE6 in the browser), and

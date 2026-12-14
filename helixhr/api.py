@@ -3999,12 +3999,9 @@ def get_my_leave_detail(name):
 	row = frappe.db.get_value(
 		"Leave Application", name, [*_LEAVE_FIELDS, "employee"], as_dict=True
 	)
-	if not row:
-		frappe.throw(_("That leave request no longer exists."), frappe.DoesNotExistError)
-	if row.employee != employee:
-		# Not "not found": the caller is authenticated and this is a refusal,
-		# which the portal renders as its own state with no Retry (P2-R2).
-		frappe.throw(_("That leave request isn't yours."), frappe.PermissionError)
+	if not row or row.employee != employee:
+		# One answer for "missing" and "not yours": no oracle for which names exist.
+		frappe.throw(_(_OWN_RECORD_NOT_FOUND), frappe.DoesNotExistError)
 
 	reasons = _leave_reason([name] if row.status == "Rejected" else [], {name: row.owner})
 	return _leave_projection(row, _approver_names([row]), reasons)
@@ -4274,10 +4271,9 @@ def withdraw_my_leave(name):
 		as_dict=True,
 		for_update=True,
 	)
-	if not current:
-		frappe.throw(_("That leave request no longer exists."), frappe.DoesNotExistError)
-	if current.employee != employee:
-		frappe.throw(_("That leave request isn't yours."), frappe.PermissionError)
+	if not current or current.employee != employee:
+		# One answer for "missing" and "not yours": no oracle for which names exist.
+		frappe.throw(_(_OWN_RECORD_NOT_FOUND), frappe.DoesNotExistError)
 
 	state = _leave_state(current.status, current.docstatus)
 	if state == "waiting_for_hr":
@@ -4902,10 +4898,9 @@ def get_my_attendance_request(name):
 		[*_ATTENDANCE_REQUEST_FIELDS, "employee"],
 		as_dict=True,
 	)
-	if not row:
-		frappe.throw(_("That attendance request no longer exists."), frappe.DoesNotExistError)
-	if row.employee != employee:
-		frappe.throw(_("That attendance request isn't yours."), frappe.PermissionError)
+	if not row or row.employee != employee:
+		# One answer for "missing" and "not yours": no oracle for which names exist.
+		frappe.throw(_(_OWN_RECORD_NOT_FOUND), frappe.DoesNotExistError)
 
 	reasons = _rejection_comments(
 		"Attendance Request",
@@ -5198,10 +5193,9 @@ def send_my_attendance_request(name, expected_modified=None):
 		as_dict=True,
 		for_update=True,
 	)
-	if not current:
-		frappe.throw(_("That attendance request no longer exists."), frappe.DoesNotExistError)
-	if current.employee != employee:
-		frappe.throw(_("That attendance request isn't yours."), frappe.PermissionError)
+	if not current or current.employee != employee:
+		# One answer for "missing" and "not yours": no oracle for which names exist.
+		frappe.throw(_(_OWN_RECORD_NOT_FOUND), frappe.DoesNotExistError)
 	if (current.workflow_state or REQUEST_DRAFT) != REQUEST_DRAFT:
 		frappe.throw(_("This one has already been sent. Reload to see where it is."))
 	_assert_expected_state(expected_modified, current.modified)
@@ -5266,10 +5260,9 @@ def withdraw_my_attendance_request(name):
 		as_dict=True,
 		for_update=True,
 	)
-	if not current:
-		frappe.throw(_("That attendance request no longer exists."), frappe.DoesNotExistError)
-	if current.employee != employee:
-		frappe.throw(_("That attendance request isn't yours."), frappe.PermissionError)
+	if not current or current.employee != employee:
+		# One answer for "missing" and "not yours": no oracle for which names exist.
+		frappe.throw(_(_OWN_RECORD_NOT_FOUND), frappe.DoesNotExistError)
 
 	state = current.workflow_state or REQUEST_DRAFT
 	if cint(current.docstatus) != 0 or state not in REQUEST_WITHDRAWABLE:
@@ -5307,14 +5300,15 @@ _PAYSLIP_FIELDS = [
 ]
 
 # One sentence for a slip that is missing and for a slip that belongs to
-# somebody else, deliberately unlike `get_my_leave_detail`, which answers
-# "isn't yours" for a foreign record. A Salary Slip's name embeds the
-# employee id (`Sal Slip/<employee>/#####`, SalarySlip.default_series), so
-# telling the two apart is an existence oracle *about another employee*:
-# the caller already knows whose id they put in the name, and a distinct
-# refusal would confirm the slip exists. Leave names are numeric and carry
-# no such fact, which is why the two methods differ (P3-R3).
+# somebody else. A Salary Slip's name embeds the employee id
+# (`Sal Slip/<employee>/#####`, SalarySlip.default_series), so telling the
+# two apart is an existence oracle *about another employee*: the caller
+# already knows whose id they put in the name, and a distinct refusal would
+# confirm the slip exists (P3-R3). Leave and request names carry no such
+# fact, but they give one answer too (`_OWN_RECORD_NOT_FOUND`).
 _PAYSLIP_NOT_FOUND = "That payslip isn't here."
+# One answer for a missing and a foreign leave, attendance or change request.
+_OWN_RECORD_NOT_FOUND = "That request isn't available."
 
 # What Frappe falls back to when a site has not chosen a default print
 # format for Salary Slip. HRMS ships this one and preflight has no business
@@ -6284,10 +6278,9 @@ def withdraw_timesheet_change(name):
 		as_dict=True,
 		for_update=True,
 	)
-	if not current:
-		frappe.throw(_("That change request no longer exists."), frappe.DoesNotExistError)
-	if current.employee != employee:
-		frappe.throw(_("That change request isn't yours."), frappe.PermissionError)
+	if not current or current.employee != employee:
+		# One answer for "missing" and "not yours": no oracle for which names exist.
+		frappe.throw(_(_OWN_RECORD_NOT_FOUND), frappe.DoesNotExistError)
 	if current.status != "Open":
 		frappe.throw(_("This change request has already been decided."))
 	frappe.db.set_value("HelixHR Timesheet Change", name, "status", "Withdrawn")
@@ -8361,8 +8354,20 @@ def approve_clean_items(items):
 			results.append({"name": name, "ok": True, "state": result["state"]})
 		except Exception as exc:
 			frappe.db.rollback()
-			message = frappe.utils.strip_html(str(exc)).strip() or _("This one could not be approved.")
-			results.append({"name": name, "ok": False, "message": message})
+			# Our own refusals are worded for the screen; anything else is
+			# logged, not echoed (it can carry internals or other logins).
+			if isinstance(exc, frappe.ValidationError | frappe.PermissionError):
+				message = frappe.utils.strip_html(str(exc)).strip()
+			else:
+				frappe.log_error(
+					title="Bulk approve failed",
+					reference_doctype=doctype if isinstance(doctype, str) else None,
+					reference_name=name if isinstance(name, str) else None,
+				)
+				# The next item's rollback would otherwise discard this row.
+				frappe.db.commit()
+				message = ""
+			results.append({"name": name, "ok": False, "message": message or _("This one could not be approved.")})
 	return results
 
 
@@ -11515,15 +11520,22 @@ def _render_celebration_or_throw(
 ):
 	"""Render a draft against the event's sample context in the HelixHR
 	sandbox (U11); any failure is a refusal naming why, not a stack trace."""
-	from helixhr.utils import render_celebration_email
+	from jinja2.exceptions import TemplateError
+
+	from helixhr.utils import TemplateRejected, render_celebration_email
 
 	context = _celebration_sample_context(event, company, frequency)
 	try:
 		return render_celebration_email(
 			subject or "", body or "", context, include_logo=include_logo, embed_logo=embed_logo
 		)
-	except Exception as exc:
+	except (TemplateRejected, TemplateError) as exc:
 		frappe.throw(_("This template cannot be used: {0}").format(exc), title=_("Template not valid"))
+	except Exception:
+		frappe.log_error(title="Celebration template render failed")
+		# The throw rolls the request back and would take the log row with it.
+		frappe.db.commit()
+		frappe.throw(_("This template cannot be used."), title=_("Template not valid"))
 
 
 def _celebration_gate(event, endpoint, company=None):
@@ -15765,9 +15777,13 @@ def set_project_members(project, employees):
 
 	The portal's surface is people, not logins, so each Employee is resolved
 	to its linked `user_id` -- the field ERPNext's own `Project User` child
-	table keys on. If *any* employee named has no linked user the whole call
-	is refused, naming which one: that is the caller's own directory data
-	(they administer this project), not a disclosure.
+	table keys on. People the call would add must be Active and in a company
+	the caller's project write scope covers (the rule `add_project_members`
+	holds); anyone else is refused with one wording that names no one.
+	Current members stay as they are, because Desk may have added them. If
+	an in-scope employee named has no linked user the whole call is refused,
+	naming which one: that is the caller's own directory data, not a
+	disclosure.
 
 	Replaces the set rather than patching it, so calling this twice with the
 	same employees is a no-op, and calling it with a shorter list removes
@@ -15790,18 +15806,21 @@ def set_project_members(project, employees):
 		frappe.get_all(
 			"Employee",
 			filters={"name": ["in", employees]},
-			fields=["name", "employee_name", "user_id"],
+			fields=["name", "employee_name", "user_id", "company", "status"],
 		)
 		if employees
 		else []
 	)
 	by_name = {row.name: row for row in rows}
 
+	doc = frappe.get_doc("Project", project)
+	current = {row.user for row in doc.users}
 	users = []
 	for employee in employees:
 		row = by_name.get(employee)
-		if not row:
-			frappe.throw(_("{0} isn't an employee here.").format(employee))
+		kept = bool(row and row.user_id and row.user_id in current)
+		if not row or (not kept and (row.status != "Active" or not scope_covers(scope, row.company))):
+			frappe.throw(_("That person isn't available."))
 		if not row.user_id:
 			frappe.throw(
 				_("{0} has no linked user, so they can't be assigned to a project.").format(
@@ -15810,7 +15829,6 @@ def set_project_members(project, employees):
 			)
 		users.append(row.user_id)
 
-	doc = frappe.get_doc("Project", project)
 	doc.set("users", [{"user": user} for user in users])
 	_write_project_users(doc, insert=False)
 

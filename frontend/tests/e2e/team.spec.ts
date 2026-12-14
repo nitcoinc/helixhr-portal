@@ -1,4 +1,4 @@
-import { test, expect, request, APIRequestContext, Page } from '@playwright/test'
+import { test, expect, request, APIRequestContext, Page } from './fixtures'
 
 // P3-U7 scenario 5 / P3-R20, P3-R21. The team week in a real browser: the
 // seeded report's leave as a bar on the grid, the out-today block naming

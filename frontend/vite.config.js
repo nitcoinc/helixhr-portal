@@ -5,6 +5,12 @@ import frappeui from 'frappe-ui/vite'
 
 // https://vitejs.dev/config/
 export default defineConfig({
+  // Vite stamps this value as the `nonce` of every script, style and preload
+  // tag it emits -- and of the inline scripts other plugins add to the page
+  // (the CSRF token, frappe-ui's boot data). Frappe's Jinja fills it per
+  // request from `helixhr/www/helixhr.py`, the way it fills `csrf_token`; the
+  // matching Content-Security-Policy header is written in `helixhr/utils.py`.
+  html: { cspNonce: '{{ csp_nonce }}' },
   plugins: [
     frappeui({
       frontendRoute: '/helixhr',

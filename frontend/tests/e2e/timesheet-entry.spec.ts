@@ -1,4 +1,4 @@
-import { test, expect, request, Browser, APIRequestContext } from '@playwright/test'
+import { test, expect, request, Browser, APIRequestContext } from './fixtures'
 
 // P2-U6. Weekly entry, the copy actions, history, and the duplicate-action
 // protection -- everything the employee does *before* a manager sees the

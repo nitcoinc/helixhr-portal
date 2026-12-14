@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixtures'
 
 // P5-U15. The organisation view is read-only and HR-only: there is nothing
 // here for a Python test to prove that a real browser hitting the route

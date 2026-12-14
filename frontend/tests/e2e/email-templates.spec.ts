@@ -1,4 +1,4 @@
-import { test, expect, request, type Page } from '@playwright/test'
+import { test, expect, request, type Page } from './fixtures'
 
 // Plan 2026-10-02-001 U10: the Email templates page -- the shared theme,
 // message templates and celebrations & holidays -- is Portal Admin / System

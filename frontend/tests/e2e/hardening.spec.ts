@@ -1,4 +1,4 @@
-import { test, expect, Page } from '@playwright/test'
+import { test, expect, request, Page } from './fixtures'
 
 // P2-U9: the gates that are cheap enough to run on every pass.
 //
@@ -202,10 +202,77 @@ test.describe('employee', () => {
     expect(headers['content-security-policy']).toContain("frame-ancestors 'none'")
     expect(headers['referrer-policy']).toBeTruthy()
     expect(headers['permissions-policy']).toBeTruthy()
+    // The shell carries the signed-in bootstrap; no cache may keep it.
+    expect(headers['cache-control']).toContain('no-store')
     // HSTS is deliberately absent over plain HTTP -- see
     // helixhr/utils.py::set_security_headers. The HTTPS half is a host-only
     // sign-off (docs/runbook.md) and preflight's `check_public_endpoint`.
     expect(headers['strict-transport-security']).toBeUndefined()
+  })
+
+  // The policy is Report-Only: nothing it names is blocked, so the nonce
+  // contract is asserted directly -- the header's nonce is the nonce of every
+  // script, style and preload tag in that response, and a second request gets
+  // a different one. A mismatch would show up as a violation (cspGuard in
+  // fixtures.ts) the moment the policy is enforced.
+  test('the shell carries a fresh nonce on every script, style and preload tag', async ({ request }) => {
+    const nonces: string[] = []
+    for (const path of ['/helixhr/leave', '/helixhr/leave']) {
+      const response = await request.get(path)
+      const policy = response.headers()['content-security-policy-report-only']
+      expect(policy, 'no Report-Only policy on the shell').toContain("'strict-dynamic'")
+      expect(policy).toContain("object-src 'none'")
+      const nonce = /'nonce-([^']+)'/.exec(policy)?.[1]
+      expect(nonce, 'no nonce in the policy').toBeTruthy()
+      nonces.push(nonce!)
+
+      const html = await response.text()
+      const tags = html.match(/<(?:script|style)\b[^>]*>|<link\b[^>]*rel="(?:stylesheet|modulepreload)"[^>]*>/g) || []
+      // The module entry, the CSRF script, the boot script, preloads and the stylesheet.
+      expect(tags.length).toBeGreaterThanOrEqual(5)
+      for (const tag of tags) expect(tag, `${tag} lacks the nonce`).toContain(`nonce="${nonce}"`)
+    }
+    expect(nonces[0]).not.toBe(nonces[1])
+  })
+
+  test('a Desk page keeps only the frame-ancestors policy', async ({ request }) => {
+    const response = await request.get('/app')
+    const headers = response.headers()
+    expect(headers['content-security-policy']).toBe("frame-ancestors 'none'")
+    expect(headers['content-security-policy-report-only']).toBeUndefined()
+  })
+
+  // A second tab keeps the signed-out user's pages on screen (and in bfcache)
+  // until some call happens to fail; the BroadcastChannel in lib/session.js
+  // sends it to sign-in as soon as the first tab signs out. A session of its
+  // own, because signing out kills the one the suite shares.
+  test('signing out in one tab sends every other tab to sign-in', async ({ page }) => {
+    const api = await request.newContext({
+      baseURL: process.env.BASE_URL || 'http://localhost:8000',
+      extraHTTPHeaders: { Host: process.env.SITE_HOST || 'test_site' },
+    })
+    const login = await api.post('/api/method/login', {
+      form: {
+        usr: 'employee@helixhr.test',
+        pwd: process.env.TEST_USER_PASSWORD || 'Helixhr-Test-Fixture-2026!',
+      },
+    })
+    expect(login.ok()).toBeTruthy()
+    const state = await api.storageState()
+    await api.dispose()
+    const context = page.context()
+    await context.clearCookies()
+    await context.addCookies(state.cookies)
+
+    const other = await context.newPage()
+    for (const tab of [page, other]) {
+      await tab.setViewportSize({ width: 1440, height: 900 })
+      await tab.goto('/helixhr')
+      await expect(tab.getByRole('heading', { level: 1 })).toBeVisible()
+    }
+
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await other.waitForURL(/\/login/, { timeout: 2000 })
   })
 
   // ── Accessibility items carried over from U3..U8 ───────────────────────

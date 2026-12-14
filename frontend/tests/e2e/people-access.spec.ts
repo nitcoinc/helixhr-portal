@@ -1,4 +1,4 @@
-import { test, expect, request, type APIRequestContext, type Page } from '@playwright/test'
+import { test, expect, request, type APIRequestContext, type Page } from './fixtures'
 
 // Plan 2026-10-19-001 U7: People & access, elevated first. Fixtures come
 // from `helixhr.tests.utils.ensure_people_access_fixtures` (part of

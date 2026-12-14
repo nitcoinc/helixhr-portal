@@ -551,16 +551,20 @@ override_whitelisted_methods = {
 # frame-ancestors header), so nosniff, Referrer-Policy, Permissions-Policy,
 # frame-ancestors and -- over HTTPS only -- HSTS are set here, for every
 # response this site serves rather than only the portal's own routes. The
-# same hook forces a download disposition on files attached to an HR Request,
-# which is the one thing that cannot be done from `helixhr.api`: a
-# `/private/files/...` request is served before any whitelisted method runs.
+# same hook forces a download disposition (and `Cache-Control: no-store`) on
+# files attached to an HR Request or a HelixHR Document Link, which is the one
+# thing that cannot be done from `helixhr.api`: a `/private/files/...` request
+# is served before any whitelisted method runs. It also adds the portal shell's
+# Report-Only Content-Security-Policy (see docs/architecture.md, "Portal shell
+# policy"); the `before_request` hook below keeps tracebacks out of portal API
+# responses.
 #
 # Every header is set with `setdefault`, so a reverse proxy that already sets
 # a stricter value keeps it.
 
 after_request = ["helixhr.utils.set_security_headers"]
 
-# before_request = ["helixhr.utils.before_request"]
+before_request = ["helixhr.utils.suppress_portal_tracebacks"]
 
 # Job Events
 # ----------

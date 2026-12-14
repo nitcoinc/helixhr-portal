@@ -1,4 +1,4 @@
-import { test, expect, request, APIRequestContext, type Page } from '@playwright/test'
+import { test, expect, request, APIRequestContext, type Page } from './fixtures'
 
 // P5-U14. Settings is HR-only, and the plan's own test list asks for two
 // things the Python suite cannot prove on its own: that a direct navigation

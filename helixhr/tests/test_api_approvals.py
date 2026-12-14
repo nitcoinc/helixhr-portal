@@ -3034,6 +3034,24 @@ class TestBulkApproval(IntegrationTestCase):
 		self.assertTrue(results[1]["ok"])
 		self.assertEqual(frappe.db.get_value("Timesheet", clean, "workflow_state"), "Pending Approval")
 
+	def test_an_unexpected_failure_is_logged_and_not_echoed(self):
+		from unittest.mock import patch
+
+		clean, row = self._clean_week(self.employee_name, self.employee_user)
+		frappe.db.commit()
+		before = frappe.db.count("Error Log", {"method": ["like", "Bulk approve failed%"]})
+
+		with patch("helixhr.api._decide_one", side_effect=RuntimeError("secret internals")):
+			results = self._call(self._items(("Timesheet", clean, row)))
+
+		self.assertFalse(results[0]["ok"])
+		self.assertNotIn("secret", results[0]["message"])
+		self.assertTrue(results[0]["message"])
+		# A later item's rollback must not take the log row with it.
+		frappe.db.rollback()
+		after = frappe.db.count("Error Log", {"method": ["like", "Bulk approve failed%"]})
+		self.assertEqual(after, before + 1)
+
 	def test_change_requests_are_never_batchable(self):
 		results = self._call(
 			[

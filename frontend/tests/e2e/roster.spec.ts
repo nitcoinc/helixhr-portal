@@ -1,4 +1,4 @@
-import { test, expect, request, APIRequestContext, Page } from '@playwright/test'
+import { test, expect, request, APIRequestContext, Page } from './fixtures'
 
 // Plan 2026-09-30-001 U9 / U10. The roster in a real browser: the employee's
 // own row, a manager's reports, week paging, the phone day list, and HR's
