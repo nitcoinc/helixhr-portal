@@ -187,6 +187,8 @@ const tabs = computed(() =>
     ? [{ key: 'reports', label: 'Reports' }, { key: 'exports', label: 'Export log' }]
     : [{ key: 'exports', label: 'Export log' }],
 )
+// TabBar draws nothing for a single tab, so the panel is named only when a bar exists.
+const hasTabBar = computed(() => showExportLog.value && tabs.value.length > 1)
 const pickedTab = ref('reports')
 const catalogTab = computed(() => (catalog.value.length ? pickedTab.value : 'exports'))
 // AI-09: the catalog's promise is wrong for someone who can only read the log.
@@ -341,8 +343,8 @@ async function openInDesk() {
           panel-id="reports-sections"
         />
         <div
-          :role="showExportLog ? 'tabpanel' : undefined"
-          :aria-labelledby="showExportLog ? `reports-sections-tab-${catalogTab}` : undefined"
+          :role="hasTabBar ? 'tabpanel' : undefined"
+          :aria-labelledby="hasTabBar ? `reports-sections-tab-${catalogTab}` : undefined"
         >
           <ExportLog v-if="showExportLog && catalogTab === 'exports'" />
           <ReportCatalog

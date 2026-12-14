@@ -550,6 +550,16 @@ async function saveChanges() {
                   :autocomplete="row.autocomplete"
                 />
               </div>
+              <!-- Without a submit button of its own a form with several fields
+                   never saves on Enter; the visible Save is in the bar below. -->
+              <button
+                type="submit"
+                class="sr-only"
+                tabindex="-1"
+                aria-hidden="true"
+              >
+                Save
+              </button>
             </form>
           </section>
         </template>

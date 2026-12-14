@@ -109,7 +109,6 @@ const storedPicks = computed(() =>
 )
 
 const dialogOpen = ref(false)
-// Back closes the open sheet instead of leaving the page under it.
 useSheetClose({ open: dialogOpen })
 // 'on' | 'edit' | 'off'; kept while the dialog closes so its title holds.
 const dialogMode = ref('on')

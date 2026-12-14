@@ -169,7 +169,6 @@ function openProject(project) {
 // --- creating a project ------------------------------------------------------
 
 const showCreateForm = ref(false)
-// Back closes the open sheet instead of leaving the page under it.
 useSheetClose({ open: showCreateForm })
 const newProjectName = ref('')
 const newProjectBillable = ref(false)

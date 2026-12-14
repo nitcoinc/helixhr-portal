@@ -46,7 +46,6 @@ const open = computed({
   get: () => props.modelValue,
   set: (value) => emit('update:modelValue', value),
 })
-// Back closes the open sheet instead of leaving the page under it.
 useSheetClose({ open })
 
 // `get_directory` ignores a query under 2 characters (`_DIRECTORY_QUERY_MIN`)

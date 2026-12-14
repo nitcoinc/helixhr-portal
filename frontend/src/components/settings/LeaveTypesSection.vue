@@ -60,7 +60,6 @@ const dialogOpen = computed({
     if (!value) cancel()
   },
 })
-// Back closes the open sheet instead of leaving the page under it.
 useSheetClose({ open: dialogOpen })
 const dialogTitle = computed(() =>
   editing.value === '__new__' ? 'New leave type' : `Edit ${form.leave_type_name || 'leave type'}`,

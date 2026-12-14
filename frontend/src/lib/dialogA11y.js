@@ -108,7 +108,7 @@ function labelDialogsIn(root) {
 
 let observer = null
 
-/** Start naming dialog close buttons. Idempotent. */
+/** Start naming dialog close buttons and bridging the system Back gesture to Escape. Idempotent. */
 export function watchDialogs() {
   if (observer || typeof document === 'undefined') return
   labelDialogsIn(document.body)

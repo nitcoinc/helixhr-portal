@@ -78,7 +78,6 @@ const open = computed({
   get: () => props.modelValue,
   set: (value) => emit('update:modelValue', value),
 })
-// Back closes the open sheet instead of leaving the page under it.
 useSheetClose({ open })
 
 const proposing = computed(() => props.mode === 'propose')

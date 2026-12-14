@@ -229,7 +229,8 @@ on the dialog, so Back runs through whatever the sheet does with Escape. A watch
 so a dialog that stays open gets a fresh one; a real Escape key is not also turned into a second
 close. Elsewhere Back behaves as before.
 
-**Form sheets keep typed input.** Every form sheet passes `disable-outside-click-to-close`, so a
+**Form sheets keep typed input.** The form sheets (Ask for leave, New request, Fix a day, Relieve,
+People edit, roster shift, project and leave-type sheets) pass `disable-outside-click-to-close`, so a
 stray tap on the backdrop does nothing. Sheets with free text (Ask for leave, New request, Fix a
 day, Relieve, People edit) also go through `useSheetClose` (`frontend/src/lib/useSheetClose.js`):
 the form reports `dirty`, and Escape, Back, the close button or Cancel on a dirty form swap the
@@ -519,9 +520,9 @@ bar pads the top inset, the app bar, `main` and tab bar pad the left and right i
 top-pinned search sheet pads the top. Phone heights use `dvh` (shell, NotLinked, roster draft list);
 the report table's scroller uses `svh`. The active tab, and More when the route lives behind it,
 carry a 2px top border as well as the signal ink, so state is not colour alone; the More sheet
-closes on any route change, Back included. The rail's group labels are plain text, not headings, and
-the More sheet's groups are `role="group"`, so neither adds landmarks or headings ahead of the
-page's `<h1>`. The phone Notifications link is named "Notifications, N unread".
+closes on any route change, Back included. The rail's group labels are plain text, not headings, so
+they add none ahead of the page's `<h1>`; the More sheet's groups are `role="group"` named by their
+own label, so they add no landmarks. The phone Notifications link is named "Notifications, N unread".
 
 Revised in plan 2026-10-17-001 U4 (`lib/nav.js`, `lib/navGroups.js`). A **stable approver**
 (direct reports, or HR) gets Approvals in Leave's tab slot -- Home, Approvals, Timesheet, Requests,

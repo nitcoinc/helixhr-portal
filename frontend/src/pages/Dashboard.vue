@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { createResource } from 'frappe-ui'
 import AsyncState from '@/components/AsyncState.vue'
 import CheckInSheet from '@/components/CheckInSheet.vue'
@@ -153,6 +153,10 @@ const checkinFixRoute = computed(() => ({ name: 'Attendance', query: { fix: toda
 // move on when the app is resumed the next day.
 const todayIso = useToday()
 const todayLabel = computed(() => formatLongDate(todayIso.value))
+// The date moved on, so what the page shows for "today" is yesterday's too.
+watch(todayIso, () => {
+  if (!deskOnly.value) dashboard.reload()
+})
 </script>
 
 <template>
