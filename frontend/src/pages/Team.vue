@@ -363,7 +363,7 @@ const quietWeek = computed(() => !noReports.value && !hasLeave.value)
          loading, failing, or empty. -->
     <div
       v-if="!forbidden"
-      class="mb-4 flex items-center gap-2"
+      class="mb-4 flex flex-wrap items-center gap-2"
     >
       <button
         class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-outline-gray-2 text-ink-gray-7 hover:bg-surface-gray-2"
@@ -381,7 +381,7 @@ const quietWeek = computed(() => !noReports.value && !hasLeave.value)
       >
         <Icon name="chevronRight" />
       </button>
-      <h2 class="type-section tabular ml-1 min-w-0 truncate text-ink-gray-9">
+      <h2 class="type-section tabular ml-1 min-w-0 flex-1 basis-48 text-ink-gray-9">
         {{ formatDateRange(weekStart, weekEnd) }}
       </h2>
       <button
@@ -575,7 +575,7 @@ const quietWeek = computed(() => !noReports.value && !hasLeave.value)
         <li
           v-for="row in leaveRows"
           :key="row.key"
-          class="surface-card elev-1 flex items-center gap-3 p-3"
+          class="surface-card elev-1 flex flex-wrap items-center gap-x-3 gap-y-1 p-3"
           data-testid="team-leave-row"
           :data-employee="row.employee_name"
         >
@@ -585,7 +585,7 @@ const quietWeek = computed(() => !noReports.value && !hasLeave.value)
             :initials="row.initials"
             :size="32"
           />
-          <span class="min-w-0 flex-1">
+          <span class="min-w-24 flex-1">
             <span class="block truncate text-sm font-medium text-ink-gray-9">{{ row.employee_name }}</span>
             <span class="tabular block text-sm text-ink-gray-6">{{ row.range }}</span>
           </span>

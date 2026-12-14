@@ -1564,7 +1564,7 @@ function onQueueKey(event) {
                             </span>
                           </button>
                           <Avatar
-                            class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface-gray-2 text-[10px] font-bold text-ink-gray-7"
+                            class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface-gray-2 text-[0.625rem] font-bold text-ink-gray-7"
                             :photo-url="group.photo_url"
                             :initials="group.initials"
                             :size="24"

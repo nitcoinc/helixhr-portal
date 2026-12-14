@@ -551,7 +551,7 @@ const scopeLine = computed(() => {
     />
 
     <!-- Week navigation, outside the async region like Team's. -->
-    <div class="mb-4 flex items-center gap-2">
+    <div class="mb-4 flex flex-wrap items-center gap-2">
       <button
         class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-outline-gray-2 text-ink-gray-7 hover:bg-surface-gray-2"
         type="button"
@@ -568,7 +568,7 @@ const scopeLine = computed(() => {
       >
         <Icon name="chevronRight" />
       </button>
-      <h2 class="type-section tabular ml-1 min-w-0 truncate text-ink-gray-9">
+      <h2 class="type-section tabular ml-1 min-w-0 flex-1 basis-48 text-ink-gray-9">
         {{ formatDateRange(weekStart, weekEnd) }}
       </h2>
       <button

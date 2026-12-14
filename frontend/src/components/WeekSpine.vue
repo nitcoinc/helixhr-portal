@@ -109,7 +109,7 @@ function dayLabel(day) {
             class="absolute inset-x-0 top-0 h-0.5 bg-signal"
           />
           <span
-            class="text-[11px] font-medium uppercase tracking-wide"
+            class="text-[length:min(0.6875rem,12px)] font-medium uppercase tracking-wide"
             :class="day.is_today ? 'text-white' : isWeekend(day) ? 'text-blue-300' : 'text-blue-200'"
           >
             {{ day.weekday }}
@@ -140,7 +140,7 @@ function dayLabel(day) {
               />
             </span>
             <span
-              class="tabular text-[11px]"
+              class="tabular text-[0.6875rem]"
               :class="day.hours ? 'text-blue-100' : 'text-transparent'"
             >
               {{ day.hours ? `${day.hours}h` : '0' }}

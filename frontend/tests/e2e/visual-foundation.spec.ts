@@ -102,6 +102,65 @@ async function horizontalOverflow(page: Page) {
   )
 }
 
+/** Text that a box cuts off or spills out of, read off the rendered page. A
+ * fixed-height badge or a calendar cell holding text that no longer fits is
+ * what a bigger text size breaks first. `overflowY` is checked whatever the
+ * `overflow` value, because a spill is as unreadable as a clip. */
+async function clippedText(page: Page) {
+  return page.evaluate(() => {
+    const found: string[] = []
+    for (const element of document.body.querySelectorAll<HTMLElement>('*')) {
+      const own = [...element.childNodes].some(
+        (node) => node.nodeType === Node.TEXT_NODE && (node.textContent || '').trim() !== '',
+      )
+      if (!own) continue
+      const style = getComputedStyle(element)
+      if (style.display === 'none' || style.display === 'inline' || style.visibility === 'hidden') continue
+      if (style.clip === 'rect(0px, 0px, 0px, 0px)') continue
+      if (element.clientHeight === 0 && element.clientWidth === 0) continue
+      // A name cut short with an ellipsis is a design choice; one squeezed to
+      // nothing (narrower than three characters) is a clip.
+      const ellipsis =
+        style.textOverflow === 'ellipsis' && element.clientWidth >= 3 * parseFloat(style.fontSize)
+      const clipsX =
+        !ellipsis && style.overflowX !== 'visible' && element.scrollWidth > element.clientWidth + 1
+      // 4px of slack: an inline badge's padding reaches past its line box.
+      const clipsY = element.scrollHeight > element.clientHeight + 4
+      if (clipsX || clipsY) {
+        found.push(
+          `${location.pathname} ${element.tagName}.${element.className
+            .toString()
+            .split(/\s+/)
+            .slice(0, 4)
+            .join('.')} "${(element.textContent || '').trim().slice(0, 30)}" ` +
+            `${element.scrollWidth}x${element.scrollHeight} in ${element.clientWidth}x${element.clientHeight}`,
+        )
+      }
+    }
+    return found
+  })
+}
+
+/** Every route at the given widths with the root at 32px (200% text): no
+ * sideways scroll, and no text cut off by its box. */
+async function expectNoClipsAtDoubleText(page: Page, routes: string[], widths = [360, 1280]) {
+  await page.addInitScript(() => {
+    document.addEventListener('DOMContentLoaded', () => {
+      document.documentElement.style.fontSize = '32px'
+    })
+  })
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 720 })
+    for (const route of routes) {
+      await page.goto(route)
+      await page.waitForLoadState('networkidle')
+      expect(await horizontalOverflow(page), `${route} at ${width}px, 200% text`).toBe(0)
+      const clipped = await clippedText(page)
+      expect(clipped, `${route} at ${width}px\n${clipped.join('\n')}`).toEqual([])
+    }
+  }
+}
+
 /** The home page's card surface, read off the rendered page (R1, R2, R6).
  *
  * Two properties and no screenshot, because a screenshot comparison cannot
@@ -357,7 +416,8 @@ test.describe('employee', () => {
   test('200% text zoom does not create horizontal scroll', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 720 })
     // Doubling the root font size is the deterministic stand-in for a browser
-    // text-zoom setting; every size in this app is relative to it.
+    // text-size setting. Text sizes are rem (tailwind.config.cjs, index.css),
+    // so this really enlarges text; the next test pins that down.
     await page.addInitScript(() => {
       document.addEventListener('DOMContentLoaded', () => {
         document.documentElement.style.fontSize = '32px'
@@ -380,6 +440,56 @@ test.describe('employee', () => {
   })
 
   // ── Scenario 4 ────────────────────────────────────────────────────────
+  test('200% text leaves no clipped text on Roster or Timesheet', async ({ page }) => {
+    await expectNoClipsAtDoubleText(page, ['/helixhr/roster', '/helixhr/timesheet'])
+  })
+
+  test('text follows the root font size, and is unchanged at the default', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/helixhr/')
+    await page.waitForLoadState('networkidle')
+
+    // frappe-ui's px sizes at the 16px default; the rem tuples must land on
+    // the same numbers, then double with the root.
+    const sizes: Record<string, number> = {
+      'text-xs': 12,
+      'text-sm': 13,
+      'text-base': 14,
+      'text-lg': 16,
+      'text-xl': 18,
+      'text-2xl': 20,
+      'text-3xl': 24,
+      'type-display': 40,
+      'type-page-title': 26,
+      'type-section': 18,
+      label: 11,
+    }
+    const read = () =>
+      page.evaluate((classes) => {
+        const out: Record<string, number> = {}
+        for (const name of classes) {
+          const probe = document.createElement('span')
+          probe.className = name
+          document.body.append(probe)
+          out[name] = parseFloat(getComputedStyle(probe).fontSize)
+          probe.remove()
+        }
+        out.h1 = parseFloat(getComputedStyle(document.querySelector('h1')!).fontSize)
+        return out
+      }, Object.keys(sizes))
+
+    const atDefault = await read()
+    for (const [name, px] of Object.entries(sizes)) expect(atDefault[name], name).toBe(px)
+    expect(atDefault.h1).toBe(26)
+
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px'
+    })
+    const atDouble = await read()
+    for (const [name, px] of Object.entries(sizes)) expect(atDouble[name], name).toBe(px * 2)
+    expect(atDouble.h1).toBe(52)
+  })
+
   test('an overlay traps focus, closes with Escape, and gives focus back', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/helixhr/')
@@ -818,6 +928,14 @@ test.describe('manager', () => {
     }
   })
 
+  test('200% text leaves no clipped text on Team, Roster or Approvals', async ({ page }) => {
+    await expectNoClipsAtDoubleText(page, [
+      '/helixhr/team',
+      '/helixhr/roster',
+      '/helixhr/approvals',
+    ])
+  })
+
   test('reduced motion stops the pulse on the team week too', async ({ browser }) => {
     const context = await browser.newContext({
       storageState: 'tests/.auth/manager.json',
@@ -840,6 +958,23 @@ test.describe('manager', () => {
     await expect(page.getByRole('status')).toHaveAttribute('aria-busy', 'true')
 
     release()
+    await context.close()
+  })
+})
+
+// HR sees an "Open Desk" link in the phone app bar, which is the widest the
+// bar gets: at 200% text it has to wrap rather than push the page sideways.
+test.describe('hr app bar', () => {
+  test.beforeEach(async ({}, testInfo) => {
+    test.skip(testInfo.project.name !== 'employee', 'run once, as HR, from the employee project')
+  })
+
+  test('200% text wraps the phone app bar and leaves no clipped text for HR', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ storageState: 'tests/.auth/hr.json' })
+    const page = await context.newPage()
+    await expectNoClipsAtDoubleText(page, ['/helixhr/approvals', '/helixhr/roster'], [360])
     await context.close()
   })
 })

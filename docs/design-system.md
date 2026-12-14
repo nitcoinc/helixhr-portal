@@ -123,6 +123,22 @@ Three of those roles now exist as classes rather than only as rows in this table
 the code until P2-U3, so each page picked its own Tailwind size and the page title was `text-2xl` on
 one screen and `text-xl` on the next. Body and small are the inherited defaults.
 
+**Sizes are rem, so text follows the user's text size.** The px values above are what you see at the
+default 16px root. `fontSize` in `frontend/tailwind.config.cjs` restates frappe-ui's size, line-height,
+tracking and weight tuples with the size in rem (13px is `0.8125rem`), `index.css` type roles and
+`text-[0.6875rem]`-style arbitrary sizes do the same, and a vitest guard fails on a bare `px` font size
+in `src/`. `html { font-size }` is never set; `<meta name="text-scale" content="scale">` lets Chrome
+and Edge apply the OS text size. Two things follow:
+
+- Fixed-width navigation chrome caps its labels (`text-[length:min(0.6875rem,12px)]`: the phone tab
+  bar and the week day strips), as native tab bars do. Five labels share one screen width, so larger
+  text would push "Timesheet" out of its cell and the bar off the screen. The More sheet and the
+  desktop rail scale fully.
+- Rows that held a name beside a badge or a date range wrap rather than squeeze the name to nothing
+  (`flex-wrap` plus a `min-w-*` floor), and `StatusBadge` wraps instead of overflowing its card. The
+  200% text spec in `visual-foundation.spec.ts` (root at 32px) checks sideways scroll and clipped text
+  on Roster, Team, Approvals, Timesheet and the phone app bar; `h1` must compute to 52px there.
+
 **Archivo is self-hosted** (P2-U3, P2-R24). Two variable woff2 subsets (latin, latin-ext, 400–800,
 ~35KB each) live in `frontend/src/assets/fonts/` next to the SIL Open Font License they ship under;
 Vite hashes them and serves them from the app's own asset path. The `@import` from

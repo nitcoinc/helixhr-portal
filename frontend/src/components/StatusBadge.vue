@@ -62,7 +62,7 @@ const toneClass = computed(() => resolved.value.toneClass)
        "Sent back" and "Approved" are distinguishable in greyscale, by anyone
        who cannot separate the two tints, and by a screen reader. -->
   <span
-    class="inline-flex max-w-full items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium"
+    class="inline-flex max-w-full items-center rounded-full px-2.5 py-1 text-center text-xs font-medium"
     :class="toneClass"
     :data-status="status"
   >

@@ -269,7 +269,7 @@ function focusIfPending(key) {
               </p>
               <span
                 v-if="line.project && isBillable(line)"
-                class="shrink-0 rounded-full bg-surface-green-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-green-3"
+                class="shrink-0 rounded-full bg-surface-green-2 px-1.5 py-0.5 text-[0.625rem] font-medium text-ink-green-3"
                 title="Billable project"
               >
                 Billable
@@ -479,7 +479,7 @@ function focusIfPending(key) {
                   </p>
                   <span
                     v-if="line.project && isBillable(line)"
-                    class="shrink-0 rounded-full bg-surface-green-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-green-3"
+                    class="shrink-0 rounded-full bg-surface-green-2 px-1.5 py-0.5 text-[0.625rem] font-medium text-ink-green-3"
                     title="Billable project"
                   >
                     Billable
@@ -560,7 +560,7 @@ function focusIfPending(key) {
                   >
                   <button
                     v-else
-                    class="cursor-pointer text-[11px] text-ink-gray-5 underline underline-offset-2 hover:text-ink-gray-7"
+                    class="cursor-pointer text-[0.6875rem] text-ink-gray-5 underline underline-offset-2 hover:text-ink-gray-7"
                     type="button"
                     @click="openNote(line, day.iso)"
                   >

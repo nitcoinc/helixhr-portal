@@ -307,7 +307,7 @@ async function saveChanges() {
             :size="64"
             data-testid="profile-avatar"
           />
-          <div class="min-w-0 flex-1">
+          <div class="min-w-0 flex-1 break-words">
             <h2 class="type-section font-heading text-white">
               {{ employeeName || '—' }}
             </h2>

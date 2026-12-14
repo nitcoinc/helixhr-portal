@@ -602,8 +602,8 @@ const savedLabel = computed(() => {
           >
             <Icon name="chevronLeft" />
           </button>
-          <div class="flex min-w-0 items-center gap-2">
-            <span class="tabular truncate font-semibold text-white">
+          <div class="flex min-w-0 flex-wrap items-center justify-center gap-x-2">
+            <span class="tabular text-center font-semibold text-white">
               {{ formatDateRange(monday, week.data?.week_end) }}
             </span>
             <StatusBadge
@@ -637,7 +637,7 @@ const savedLabel = computed(() => {
                  day's white/15 lift, so the selected day steps up one shade
                  (blue-200 there: 4.56:1). -->
             <span
-              class="text-[11px] font-medium uppercase tracking-wide"
+              class="text-[length:min(0.6875rem,12px)] font-medium uppercase tracking-wide"
               :class="day.isWeekend && !selected ? 'text-blue-300' : 'text-blue-200'"
             >
               {{ day.weekday }}
@@ -651,7 +651,7 @@ const savedLabel = computed(() => {
               />
             </span>
             <span
-              class="tabular text-[11px]"
+              class="tabular text-[0.6875rem]"
               :class="day.total ? 'text-blue-100' : selected ? 'text-blue-200' : 'text-blue-300'"
             >
               {{ day.total ? `${day.total}h` : '0h' }}

@@ -378,7 +378,7 @@ onUnmounted(() => {
             />
             <kbd
               aria-hidden="true"
-              class="font-sans text-[11px] font-medium text-blue-200"
+              class="font-sans text-[0.6875rem] font-medium text-blue-200"
             >{{ paletteHint }}</kbd>
           </button>
         </div>
@@ -415,7 +415,7 @@ onUnmounted(() => {
                 <span
                   v-if="!isOpen(group) && groupAttention(group)"
                   aria-hidden="true"
-                  class="rounded-full bg-signal px-1.5 text-[11px] font-bold normal-case tracking-normal text-field"
+                  class="rounded-full bg-signal px-1.5 text-[0.6875rem] font-bold normal-case tracking-normal text-field"
                 >
                   <span class="tabular">{{ groupAttention(group) }}</span>
                 </span>
@@ -510,7 +510,7 @@ onUnmounted(() => {
       <!-- Phone/tablet app bar. The desktop identity and notification
            count live in the sidebar instead, so this is hidden there. -->
       <header
-        class="sticky top-0 z-10 flex items-center justify-between bg-field pb-2.5 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(0.625rem,env(safe-area-inset-top))] lg:hidden"
+        class="sticky top-0 z-10 flex flex-wrap items-center justify-between bg-field pb-2.5 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(0.625rem,env(safe-area-inset-top))] lg:hidden"
       >
         <router-link
           to="/"
@@ -550,7 +550,7 @@ onUnmounted(() => {
           <span
             v-if="unread > 0"
             aria-hidden="true"
-            class="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-signal px-1 text-[10px] font-bold text-field"
+            class="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-signal px-1 text-[0.625rem] font-bold text-field"
           >
             <span class="tabular">{{ unreadLabel }}</span>
           </span>
@@ -572,7 +572,10 @@ onUnmounted(() => {
     </div>
 
     <!-- Phone/tablet bottom tab bar. `data-toast-clear`: toasts stack above
-         it (Toaster.vue). -->
+         it (Toaster.vue). The five labels share the width, so their size is
+         capped (`min(rem, 12px)`) the way native tab bars cap theirs: a
+         larger text size would push "Timesheet" past its cell and the bar
+         past the screen. More lists every page at the full text size. -->
     <nav
       class="fixed inset-x-0 bottom-0 z-10 flex bg-field pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] lg:hidden"
       aria-label="Main"
@@ -587,7 +590,7 @@ onUnmounted(() => {
         :key="item.to"
         :to="navTarget(item)"
         :aria-current="isActive(item) ? 'page' : undefined"
-        class="relative flex min-h-[56px] flex-1 cursor-pointer flex-col items-center justify-center gap-1 text-[11px] font-medium active:bg-white/10"
+        class="relative flex min-h-[56px] min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-1 text-[length:min(0.6875rem,12px)] font-medium active:bg-white/10"
         :class="isActive(item) ? 'text-signal' : 'text-blue-200'"
       >
         <!-- A border, not a fill: it survives forced colours, and the
@@ -603,7 +606,7 @@ onUnmounted(() => {
           <span
             v-if="item.badge === 'approvals' && badgeFor(item)"
             aria-hidden="true"
-            class="absolute -right-3 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-signal px-1 text-[10px] font-bold text-field"
+            class="absolute -right-3 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-signal px-1 text-[0.625rem] font-bold text-field"
             data-testid="tab-badge-approvals"
           >
             <span class="tabular">{{ badgeFor(item) }}</span>
@@ -613,7 +616,7 @@ onUnmounted(() => {
       </router-link>
       <button
         ref="moreTab"
-        class="relative flex min-h-[56px] flex-1 cursor-pointer flex-col items-center justify-center gap-1 text-[11px] font-medium active:bg-white/10"
+        class="relative flex min-h-[56px] min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-1 text-[length:min(0.6875rem,12px)] font-medium active:bg-white/10"
         :class="moreIsActive ? 'text-signal' : 'text-blue-200'"
         :aria-current="moreIsActive ? 'page' : undefined"
         :aria-expanded="showMore"
@@ -631,7 +634,7 @@ onUnmounted(() => {
           <span
             v-if="moreBadge"
             aria-hidden="true"
-            class="absolute -right-3 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-signal px-1 text-[10px] font-bold text-field"
+            class="absolute -right-3 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-signal px-1 text-[0.625rem] font-bold text-field"
             data-testid="tab-badge-more"
           >
             <span class="tabular">{{ moreBadge }}</span>
