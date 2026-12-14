@@ -308,7 +308,7 @@ const timeline = computed(() => {
 })
 
 const latestQuestion = computed(() => {
-  const q = (selected.value?.thread || []).slice().reverse().find((e) => e.kind === 'question')
+  const q = (selected.value?.thread || []).findLast((e) => e.kind === 'question')
   return q ? q.message : ''
 })
 

@@ -8,6 +8,8 @@
 // Coverage is `{ employee: [{ key, shift_type, start_date, end_date }] }`
 // (`end_date` null = open-ended); operations are roster change rows.
 
+import { addCalendarDays, calendarDaysBetween, isCalendarDate } from '@/lib/dates'
+
 export const ASSIGN = 'Assign'
 export const CHANGE = 'Change'
 export const END = 'End'
@@ -53,24 +55,11 @@ export const RUN_SPLIT =
 
 /** `value` when it is a real ISO calendar date, otherwise null. */
 function isoDate(value) {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
-  const parsed = new Date(`${value}T00:00:00Z`)
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
-    ? value
-    : null
+  // Feb 30 rolls over to Mar 2, so only a real date survives the round trip.
+  return isCalendarDate(value) && addCalendarDays(value, 0) === value ? value : null
 }
 
-function addDays(iso, days) {
-  const parsed = new Date(`${iso}T00:00:00Z`)
-  parsed.setUTCDate(parsed.getUTCDate() + days)
-  return parsed.toISOString().slice(0, 10)
-}
-
-const dayBefore = (iso) => addDays(iso, -1)
-
-function daysBetween(start, end) {
-  return Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000)
-}
+const dayBefore = (iso) => addCalendarDays(iso, -1)
 
 /** The date an operation acts on: `to_date` for End, `from_date` otherwise
  * (Swap Day and Clear Day included). */
@@ -133,7 +122,7 @@ function nextInRun(rows, block, off) {
   if (!later.length) return null
   const following = later.reduce((min, a) => (a.start_date < min.start_date ? a : min))
   if (following.shift_type !== block.shift_type) return null
-  for (let day = addDays(block.end_date, 1); day < following.start_date; day = addDays(day, 1)) {
+  for (let day = addCalendarDays(block.end_date, 1); day < following.start_date; day = addCalendarDays(day, 1)) {
     if (isOff(off, day) !== true) return null
   }
   return following
@@ -158,7 +147,7 @@ function runNote(rows, block, off) {
     if (swapped !== following.end_date) return null
     // Only known off days may sit between the run and the one-day block,
     // so a swap on the Monday after a weekend still counts.
-    for (let day = addDays(block.end_date, 1); day < swapped; day = addDays(day, 1)) {
+    for (let day = addCalendarDays(block.end_date, 1); day < swapped; day = addCalendarDays(day, 1)) {
       if (isOff(off, day) !== true) return null
     }
     following = followingAfter(rows, swapped)
@@ -166,7 +155,7 @@ function runNote(rows, block, off) {
   if (!following || following.shift_type !== block.shift_type) return null
   if (!off) return RUN_OFF_DAYS_UNKNOWN
   let working = false
-  for (let day = addDays(block.end_date, 1); day < following.start_date; day = addDays(day, 1)) {
+  for (let day = addCalendarDays(block.end_date, 1); day < following.start_date; day = addCalendarDays(day, 1)) {
     const state = day === swapped ? false : isOff(off, day)
     if (state === null && !working) return RUN_STOPPED_UNKNOWN
     if (state !== true) {
@@ -199,7 +188,7 @@ function resolve(rows, key, day, off) {
 function workingSpans(day, end, skipped) {
   const spans = []
   let start = null
-  for (; day <= end; day = addDays(day, 1)) {
+  for (; day <= end; day = addCalendarDays(day, 1)) {
     if (skipped.has(day)) {
       if (start) spans.push([start, dayBefore(day)])
       start = null
@@ -249,7 +238,7 @@ function apply(rows, op, index, off, runAware, notes) {
       ['holidays', op.skip_holidays, HOLIDAYS_UNKNOWN],
     ].filter(([, flag]) => flag)
     if (runAware && end && ticked.length) {
-      if (daysBetween(day, end) + 1 > SKIP_MAX_DAYS) return fail(SKIP_SPAN)
+      if (calendarDaysBetween(day, end) + 1 > SKIP_MAX_DAYS) return fail(SKIP_SPAN)
       const skipped = new Set()
       for (const [part, , refusal] of ticked) {
         const known = off ? off[part] : null
@@ -281,7 +270,7 @@ function apply(rows, op, index, off, runAware, notes) {
       steps.push(step('end', employee, target, target.end_date))
     }
     if (op.action === SWAP_DAY) steps.push(newBlock(op.shift_type, day, day))
-    if (oldEnd === null || oldEnd > day) steps.push(newBlock(target.shift_type, addDays(day, 1), oldEnd))
+    if (oldEnd === null || oldEnd > day) steps.push(newBlock(target.shift_type, addCalendarDays(day, 1), oldEnd))
     return [null, steps]
   }
 

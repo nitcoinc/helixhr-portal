@@ -115,6 +115,16 @@ export function addCalendarDays(value, days) {
   return iso(fromUTC(toUTC(p) + days * 86400000))
 }
 
+/** Whole calendar days from `a` to `b` (negative when `b` is earlier), `NaN`
+ * when either is not a calendar date. Noon-UTC instants, so a DST week is
+ * still seven days. */
+export function calendarDaysBetween(a, b) {
+  const pa = parts(a)
+  const pb = parts(b)
+  if (!pa || !pb) return NaN
+  return Math.round((toUTC(pb) - toUTC(pa)) / 86400000)
+}
+
 /** The Monday of the week containing `value` (KTD10: one week is always
  * Monday..Sunday, whatever the site's week-start setting says). */
 export function mondayOf(value) {

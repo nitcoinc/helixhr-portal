@@ -1690,6 +1690,17 @@ KTD4 — not because of a line count.
   `src/components/`. Copy is written in the file it appears in, not in a
   translation layer, because the vocabulary rule is a product decision, not a
   locale.
+- **Browser floor: iOS 16.4 / Safari 16.4** (Chrome and Edge 111, Firefox 114).
+  `vite.config.js` sets no `build.target`, so Vite 8's `baseline-widely-available`
+  default applies; resolved, that is `chrome111, edge111, firefox114, safari16.4,
+  ios16.4`, for JS and CSS alike (check with `resolveConfig` after a Vite bump,
+  the list moves on each major). Vite lowers syntax only and polyfills no
+  runtime API, so an API newer than the floor ships as written and throws on an
+  older phone. `toSorted`, `findLast` and `.at()` are inside the floor and are
+  used. `Promise.withResolvers`, `Object.groupBy`, `Map.groupBy` and
+  `Array.fromAsync` need Safari 17.4 and are not used; `lib/browserFloor.test.js`
+  fails when `src/` mentions one. Raising the floor means changing that list
+  and this paragraph together.
 
 ## Fixtures
 

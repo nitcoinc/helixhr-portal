@@ -10,6 +10,7 @@ import AttendanceRequestSheet from '@/components/AttendanceRequestSheet.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import StepStrip from '@/components/StepStrip.vue'
 import { formatDate, formatDateRange, formatTime, today } from '@/lib/dates'
+import { formatMonth } from '@/lib/month'
 import { ATTENDANCE_LABEL } from '@/lib/week'
 
 // P3-U6 step 7 / P3-R17. `/attendance/requests/:name` resolves here rather
@@ -81,13 +82,7 @@ function utc(y, m, d) {
   return new Date(Date.UTC(y, m, d))
 }
 
-const monthLabel = computed(() =>
-  utc(year.value, month.value, 1).toLocaleDateString(undefined, {
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }),
-)
+const monthLabel = computed(() => formatMonth(`${year.value}-${pad(month.value + 1)}`))
 
 function pad(n) {
   return String(n).padStart(2, '0')

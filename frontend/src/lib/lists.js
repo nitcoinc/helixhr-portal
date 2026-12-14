@@ -15,7 +15,7 @@ function blank(value) {
  * text, which is calendar order. */
 export function sortRows(rows, field, order = 'asc') {
   const direction = order === 'desc' ? -1 : 1
-  return [...(rows || [])].sort((a, b) => {
+  return (rows || []).toSorted((a, b) => {
     const left = a?.[field]
     const right = b?.[field]
     if (blank(left) || blank(right)) return blank(left) - blank(right)
@@ -36,7 +36,7 @@ export function fieldOptions(rows, field, { allLabel = 'All', blankLabel = '' } 
     else counts.set(value, (counts.get(value) || 0) + 1)
   }
   const options = [...counts.keys()]
-    .sort((a, b) => collator.compare(String(a), String(b)))
+    .toSorted((a, b) => collator.compare(String(a), String(b)))
     .map((value) => ({ value, label: String(value), count: counts.get(value) }))
   if (blanks && blankLabel) options.push({ value: '', label: blankLabel, count: blanks })
   return [{ value: null, label: allLabel, count: (rows || []).length }, ...options]

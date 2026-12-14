@@ -1307,6 +1307,37 @@ describe('simulate', () => {
   })
 })
 
+describe('simulate across a daylight-saving week', () => {
+  // US clocks change on 2027-03-14 and Europe's on 2027-03-28. Day counts and
+  // skipped weekends are calendar days, so no host zone can move them.
+  const weekends = { from: '2027-03-01', to: '2027-06-30', dates: ['2027-03-13', '2027-03-14', '2027-03-20'] }
+  const off = { E1: { weekends, holidays: null } }
+  const assign = (from, to) => [
+    { employee: 'E1', action: 'Assign', shift_type: 'Day', from_date: from, to_date: to, skip_weekends: 1 },
+  ]
+
+  it.each(['UTC', 'America/New_York', 'Europe/London', 'Asia/Kolkata'])('splits around the weekend in %s', (zone) => {
+    const originalTZ = process.env.TZ
+    process.env.TZ = zone
+    try {
+      const { coverage, problems } = simulate({}, assign('2027-03-12', '2027-03-15'), off)
+      expect(problems).toEqual([])
+      expect(coverageOut(coverage)).toEqual({
+        E1: [
+          ['new-0-0', 'Day', '2027-03-12', '2027-03-12'],
+          ['new-0-1', 'Day', '2027-03-15', '2027-03-15'],
+        ],
+      })
+      // 92 days across both clock changes is allowed, 93 is not.
+      expect(simulate({}, assign('2027-03-01', '2027-05-31'), off).problems).toEqual([])
+      expect(simulate({}, assign('2027-03-01', '2027-06-01'), off).problems.map((p) => p.message)).toEqual([SKIP_SPAN])
+    } finally {
+      if (originalTZ === undefined) delete process.env.TZ
+      else process.env.TZ = originalTZ
+    }
+  })
+})
+
 describe('opDate', () => {
   it('is the end date for End and the from date otherwise', () => {
     expect(opDate({ action: 'End', from_date: '2026-11-01', to_date: '2026-11-09' })).toBe('2026-11-09')

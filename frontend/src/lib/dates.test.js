@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   addCalendarDays,
   calendarDateOf,
+  calendarDaysBetween,
   configureCalendar,
   dateTileParts,
   formatDate,
@@ -145,6 +146,14 @@ describe('week boundaries are Monday..Sunday calendar arithmetic (P2-R5)', () =>
     expect(addCalendarDays('2026-02-28', 1)).toBe('2026-03-01')
     expect(addCalendarDays('2024-02-28', 1)).toBe('2024-02-29')
     expect(addCalendarDays('2026-03-01', -1)).toBe('2026-02-28')
+  })
+
+  it('counts whole calendar days between two dates', () => {
+    expect(calendarDaysBetween('2026-11-01', '2026-11-01')).toBe(0)
+    expect(calendarDaysBetween('2026-10-26', '2026-11-02')).toBe(7) // US DST ends in between
+    expect(calendarDaysBetween('2027-03-01', '2027-05-31')).toBe(91)
+    expect(calendarDaysBetween('2026-03-01', '2026-02-28')).toBe(-1)
+    expect(calendarDaysBetween('nope', '2026-03-01')).toBeNaN()
   })
 
   it('does not depend on the host timezone', () => {

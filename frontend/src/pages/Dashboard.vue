@@ -95,7 +95,7 @@ const otherLeaveCount = computed(() => Math.max(0, leaveTypeEntries.value.length
 // "Attendance" read as ten days attended when it meant ten holidays.
 const leadAttendance = computed(() => {
   const present = attendanceEntries.value.find(([status]) => status === 'Present')
-  const entries = [...attendanceEntries.value].sort((a, b) => b[1] - a[1])
+  const entries = attendanceEntries.value.toSorted((a, b) => b[1] - a[1])
   return present || entries[0] || null
 })
 const ATTENDANCE_FIGURE = {
