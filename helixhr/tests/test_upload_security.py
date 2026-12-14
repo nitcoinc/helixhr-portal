@@ -647,8 +647,8 @@ class TestResponseHardening(IntegrationTestCase):
 	def _shell_headers(self, path, nonce="abc123_-XYZ", mimetype="text/html"):
 		"""The headers `set_security_headers` writes for `path`, as if
 		`get_context` had minted `nonce` while rendering it."""
-		if nonce:
-			frappe.local.helixhr_csp_nonce = nonce
+		# Always assign: another test's page render may have left a nonce behind.
+		frappe.local.helixhr_csp_nonce = nonce
 		self.addCleanup(lambda: setattr(frappe.local, "helixhr_csp_nonce", None))
 		response = Response("<html></html>", mimetype=mimetype)
 		utils.set_security_headers(response=response, request=self._Request(path))
