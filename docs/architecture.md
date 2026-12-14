@@ -1410,6 +1410,7 @@ Every event also gets the shared variables:
 | `request_reply` | Route role | `employee_name`, `category`, `subject`, `reply_excerpt`, `action_url` |
 | `approval_overdue_digest` | Approver | `count`, `items` (list of `kind`, `title`, `employee_name`, `age_days`, `url`) |
 | `hr_overdue_summary` | HR | `count`, `owners` (list of `owner_name`, `inactive`, `items`) |
+| `hr_leave_today` | HR (off by default) | `company`, `day`, `count`, `people` (list of `employee_name`, `department`, `leave_type`, `half_day`, `to_date`) |
 | `bank_change_requested` | Security (locked) | `field_label`, `masked_new_value`, `requested_on` |
 | `bank_change_applied` | Security (locked) | `field_label`, `masked_new_value`, `applied_on`, `applied_by` |
 
@@ -1463,6 +1464,16 @@ company's midnight. The rerun guard `overdue_guard_key(company, day)` is set
 the day), kept through `clear-cache` by `persistent_cache_keys`, expiring
 after 36 h. The pre-2026-10-29 site-wide key is still honoured for the deploy
 day only.
+
+`hr_leave_today` is the same shape, simpler: `reminders.send_leave_today_digests`, on the same
+half-hour cron, is due per company on its first tick of a new `company_today`, and sends each HR
+Manager whose scope reaches the company one email listing everyone on approved leave that day
+(`docstatus` 1, status Approved, `from_date <= day <= to_date`, half-day marked when
+`half_day_date` is the day). A company with nobody on leave sends nothing. Its guard
+`leave_today_guard_key(company, day)` is set whether or not mail went out, is persistent, and
+expires after 36 h. Unlike every other event it is **off until HR switches it on**: the event
+carries `default_enabled: False`, which `render_message` and `get_notification_setup` read where
+"no template row" otherwise means on.
 
 ### Profile corrections for bank details
 

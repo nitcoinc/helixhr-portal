@@ -1077,6 +1077,119 @@ def send_overdue_digests():
 	return result
 
 
+# The who-is-on-leave email's rerun guard, like the overdue digest's: one key
+# per (company, company-local day), kept past its own day so a deploy, a
+# `bench migrate` or a cache clear mid-day does not send it twice
+# (`hooks.persistent_cache_keys`).
+LEAVE_TODAY_GUARD_PREFIX = "helixhr-leave-today|"
+LEAVE_TODAY_GUARD_SECONDS = 36 * 60 * 60
+LEAVE_TODAY_ERROR_TITLE = "HelixHR leave-today emails"
+
+
+def leave_today_guard_key(company, day):
+	"""The leave-today email's rerun guard for one company's local `day`."""
+	return f"{LEAVE_TODAY_GUARD_PREFIX}{company}|{day}"
+
+
+def send_leave_today_digests():
+	"""On the hour and half hour. Each company is due on its first tick of a
+	new day on its *own* clock (`utils.company_today`); then every HR Manager
+	whose HR scope reaches it gets one `hr_leave_today` email listing who is
+	on approved leave there that day. Nobody on leave sends nothing. Someone
+	covering two companies gets one email per company, each at that company's
+	midnight.
+
+	The dated guard is set whether or not anything was sent, so a later tick
+	the same day neither re-queries nor re-sends, and Email templates' switch
+	(off until HR turns it on) is `send_notification` rendering nothing.
+	Failure is isolated per recipient and logged; a company whose leave
+	cannot be read is logged once and retried next tick.
+	"""
+	from helixhr.utils import resolve_admin_scope, scope_covers, send_notification
+
+	result = {"companies": 0, "people": 0, "recipients": 0}
+	due = {}
+	for company in frappe.get_all("Company", pluck="name", order_by="name asc"):
+		day = company_today(company)
+		if not frappe.cache.get_value(leave_today_guard_key(company, day)):
+			due[company] = day
+	if not due:
+		return result
+
+	hr_users = _active_hr_managers()
+	for company, day in due.items():
+		try:
+			people = _on_leave_on(company, day)
+		except Exception:
+			_log_once(
+				f"leave-today|{company}|{day}",
+				f"Who is on leave in '{company}' could not be read; it retries on the next tick."
+				f"\n\n{frappe.get_traceback()}",
+				LEAVE_TODAY_ERROR_TITLE,
+			)
+			continue
+
+		from helixhr.events import helixhr_date
+
+		for user in hr_users if people else ():
+			try:
+				if not scope_covers(resolve_admin_scope(user), company):
+					continue
+				send_notification(
+					"hr_leave_today",
+					[user],
+					{"company": company, "day": helixhr_date(day), "count": len(people), "people": people},
+				)
+				result["recipients"] += 1
+			except Exception:
+				frappe.log_error(frappe.get_traceback(), LEAVE_TODAY_ERROR_TITLE)
+
+		frappe.cache.set_value(
+			leave_today_guard_key(company, day), 1, expires_in_sec=LEAVE_TODAY_GUARD_SECONDS
+		)
+		result["companies"] += 1
+		result["people"] += len(people)
+	return result
+
+
+def _on_leave_on(company, day):
+	"""Everyone in `company` on approved leave on `day`, by name, shaped for
+	the email: the leave type, a half-day marker when `day` is the half day,
+	and the last day of the leave."""
+	from helixhr.events import helixhr_date
+
+	rows = frappe.get_all(
+		"Leave Application",
+		filters={
+			"docstatus": 1,
+			"status": "Approved",
+			"company": company,
+			"from_date": ["<=", day],
+			"to_date": [">=", day],
+		},
+		fields=["employee_name", "department", "leave_type", "half_day", "half_day_date", "to_date"],
+		order_by="employee_name asc, name asc",
+	)
+	departments = {
+		row.name: row.department_name
+		for row in frappe.get_all(
+			"Department",
+			filters={"name": ["in", list({row.department for row in rows if row.department})]},
+			fields=["name", "department_name"],
+		)
+	}
+	return [
+		{
+			"employee_name": row.employee_name,
+			"department": departments.get(row.department) or row.department or "",
+			"leave_type": row.leave_type,
+			"half_day": bool(row.half_day and row.half_day_date and getdate(row.half_day_date) == getdate(day)),
+			"to_date": helixhr_date(row.to_date),
+		}
+		for row in rows
+	]
+
+
 # Plan 2026-10-15-002 KTD2: `collect_overdue(cutoff=ALL_PENDING)` reads every
 # pending item, not only the late ones -- the All pending tab and the
 # timesheet oversight list share the digest's collector.

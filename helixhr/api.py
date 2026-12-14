@@ -10801,7 +10801,7 @@ def get_notification_setup():
 		locked = bool(event.get("locked"))
 		row = saved.get(key)
 		custom_wording = bool(row and has_custom_wording(row))
-		if row and not row.is_enabled and not locked:
+		if not locked and not (row.is_enabled if row else event.get("default_enabled", True)):
 			state = "Off"
 		else:
 			state = "Custom" if custom_wording else "Default"
@@ -10911,12 +10911,18 @@ def reset_message_template(template_key):
 	rate_limit_per_user("reset_message_template")
 	_message_event(template_key)
 	if frappe.db.exists("HelixHR Message Template", template_key):
-		if frappe.db.get_value("HelixHR Message Template", template_key, "hide_logo"):
+		row = frappe.db.get_value(
+			"HelixHR Message Template", template_key, ["hide_logo", "is_enabled"], as_dict=True
+		)
+		default_on = NOTIFICATION_EVENTS[template_key].get("default_enabled", True)
+		if row.hide_logo or (not default_on and row.is_enabled):
 			# The logo opt-out is not wording: keep it on a wording-less row.
+			# So is an email HR switched on that is off by default, or Reset
+			# would switch it off again.
 			frappe.db.set_value(
 				"HelixHR Message Template",
 				template_key,
-				{"subject": None, "body": None, "is_enabled": 1},
+				{"subject": None, "body": None, "is_enabled": 1 if default_on else row.is_enabled},
 			)
 		else:
 			# Portal Admin has no DocPerm on purpose -- Desk delete stays
@@ -16341,6 +16347,7 @@ def get_my_team_timesheets(week_start=None):
 	timesheet_names = [row.name for row in by_employee.values()]
 
 	day_hours, project_split = _team_time_logs(timesheet_names)
+	_name_the_split(project_split)
 	expected = _team_expected_hours(employees, monday, sunday)
 	changes = _team_open_changes(employees)
 
@@ -16402,6 +16409,17 @@ def _team_time_logs(timesheet_names):
 			else:
 				entries.append({"project": row.project, "hours": flt(row.hours)})
 	return day_hours, split
+
+
+def _name_the_split(split):
+	"""Add `project_name` to every entry of `_team_time_logs`' project split,
+	in one query for the whole page. The id stands in for a project with no
+	name, so the screen always has something to show."""
+	projects = {entry["project"] for entries in split.values() for entry in entries}
+	names = _project_and_task_names([(project, None) for project in projects])["projects"]
+	for entries in split.values():
+		for entry in entries:
+			entry["project_name"] = names.get(entry["project"]) or entry["project"]
 
 
 def _team_expected_hours(employees, monday, sunday):
@@ -16471,6 +16489,8 @@ def get_team_member_week(employee, week_start):
 
 	doc = frappe.get_doc("Timesheet", current.name)
 	day_hours, project_split = _team_time_logs([current.name])
+	_name_the_split(project_split)
+	names = _project_and_task_names([(row.project, row.task) for row in doc.time_logs])
 	change = _open_week_change(current.name, fields=("name", "status", "comment", "creation"))
 
 	response["timesheet"] = {
@@ -16484,7 +16504,9 @@ def get_team_member_week(employee, week_start):
 		"rows": [
 			{
 				"project": row.project,
+				"project_name": names["projects"].get(row.project) or row.project,
 				"task": row.task,
+				"task_subject": (names["tasks"].get(row.task) or row.task) if row.task else None,
 				"hours": flt(row.hours),
 				"note": row.description,
 				"date": _row_date(row),

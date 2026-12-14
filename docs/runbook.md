@@ -417,6 +417,14 @@ and expiring after 36 h, so a same-day manual rerun sends that company nothing b
 company whose collector raises is logged once (title `HelixHR overdue digests`) and retried
 on the next tick.
 
+**No who-is-on-leave email arrived.** It is off until HR switches `hr_leave_today` On in Email
+templates (a fresh site shows it Off). Then the same checks as the overdue digest: scheduler on,
+a default outgoing Email Account, and the recipient is an HR Manager whose HR scope reaches the
+company. A company with nobody on approved leave that day sends nothing, and its guard
+`helixhr-leave-today|<company>|<local date>` is still set, so a rerun the same day sends nothing
+by design. A company whose leave cannot be read is logged once (title `HelixHR leave-today
+emails`) and retried on the next tick.
+
 **Bank-detail corrections** can be filed only from the portal (`create_my_request` passes the
 double entry and proof as flags); a Desk-created HR Request with a correction field is
 refused. HR applies by moving the request to Done in the portal; a Done refusal (stale

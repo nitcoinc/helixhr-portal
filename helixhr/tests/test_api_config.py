@@ -526,6 +526,7 @@ class TestNotificationSetupApi(IntegrationTestCase):
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
+		frappe.db.delete("HelixHR Message Template", {"template_key": "hr_leave_today"})
 
 	def test_every_setup_method_refuses_an_employee_hr_and_the_notification_manager(self):
 		calls = (
@@ -578,6 +579,74 @@ class TestNotificationSetupApi(IntegrationTestCase):
 				},
 			)
 		)
+
+	def _setup_event(self, key):
+		return {event["key"]: event for event in get_notification_setup()["events"]}[key]
+
+	def _render(self, key):
+		from helixhr.utils import render_message, sample_context
+
+		return render_message(key, sample_context(key))
+
+	def test_an_event_that_is_off_by_default_is_off_without_a_row_and_renders_nothing(self):
+		frappe.db.delete("HelixHR Message Template", {"template_key": "hr_leave_today"})
+		self.assertEqual(self._setup_event("hr_leave_today")["state"], "Off")
+		self.assertIsNone(self._render("hr_leave_today"))
+
+	def test_switching_an_off_by_default_event_on_makes_it_render(self):
+		frappe.db.delete("HelixHR Message Template", {"template_key": "hr_leave_today"})
+		save_message_template("hr_leave_today", is_enabled=1)
+		self.assertEqual(self._setup_event("hr_leave_today")["state"], "Default")
+		self.assertIn("Arjun Rao", self._render("hr_leave_today")["content"])
+
+	def test_resetting_the_wording_of_an_event_switched_on_keeps_it_on(self):
+		frappe.db.delete("HelixHR Message Template", {"template_key": "hr_leave_today"})
+		save_message_template(
+			"hr_leave_today", subject="Out: {{ count }}", body="<p>{{ count }} out</p>", is_enabled=1
+		)
+		self.assertEqual(self._setup_event("hr_leave_today")["state"], "Custom")
+
+		reset_message_template("hr_leave_today")
+		event = self._setup_event("hr_leave_today")
+		self.assertEqual((event["state"], event["custom_wording"]), ("Default", False))
+		self.assertIsNotNone(self._render("hr_leave_today"))
+
+	def test_resetting_an_off_by_default_event_with_its_logo_hidden_keeps_both_choices(self):
+		for enabled in (0, 1):
+			with self.subTest(enabled=enabled):
+				frappe.db.delete("HelixHR Message Template", {"template_key": "hr_leave_today"})
+				save_message_template(
+					"hr_leave_today", subject="x {{ count }}", body="<p>x</p>", is_enabled=enabled, hide_logo=1
+				)
+				reset_message_template("hr_leave_today")
+				row = frappe.db.get_value(
+					"HelixHR Message Template", "hr_leave_today", ["is_enabled", "hide_logo", "subject"], as_dict=True
+				)
+				self.assertEqual((row.is_enabled, row.hide_logo, row.subject), (enabled, 1, None))
+				self.assertEqual(self._setup_event("hr_leave_today")["state"], "Default" if enabled else "Off")
+
+	def test_resetting_an_off_by_default_event_that_is_off_removes_its_row(self):
+		frappe.db.delete("HelixHR Message Template", {"template_key": "hr_leave_today"})
+		save_message_template("hr_leave_today", subject="x {{ count }}", body="<p>x</p>", is_enabled=0)
+		reset_message_template("hr_leave_today")
+		self.assertFalse(frappe.db.exists("HelixHR Message Template", "hr_leave_today"))
+		self.assertEqual(self._setup_event("hr_leave_today")["state"], "Off")
+
+	def test_an_event_that_is_on_by_default_still_comes_back_on_after_a_reset(self):
+		save_message_template("leave_approved", is_enabled=0)
+		self.assertEqual(self._setup_event("leave_approved")["state"], "Off")
+		self.assertIsNone(self._render("leave_approved"))
+		save_message_template("leave_approved", subject="x {{ days }}", body="<p>x</p>", is_enabled=0)
+
+		reset_message_template("leave_approved")
+		self.assertFalse(frappe.db.exists("HelixHR Message Template", "leave_approved"))
+		self.assertEqual(self._setup_event("leave_approved")["state"], "Default")
+		self.assertIsNotNone(self._render("leave_approved"))
+
+	def test_a_locked_event_renders_without_a_row(self):
+		frappe.db.delete("HelixHR Message Template", {"template_key": "bank_change_applied"})
+		self.assertEqual(self._setup_event("bank_change_applied")["state"], "Default")
+		self.assertIsNotNone(self._render("bank_change_applied"))
 
 	def test_a_template_that_fails_on_real_data_reports_its_last_fallback(self):
 		"""Plan 2026-10-05-001 U13: passes the sample data, fails on a real

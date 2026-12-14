@@ -1939,6 +1939,266 @@ class TestOverdueDigests(IntegrationTestCase):
 			self.assertTrue(frappe.cache.get_value(reminders.overdue_guard_key(company, reminders.company_today(company))))
 
 
+class TestLeaveTodayDigests(IntegrationTestCase):
+	"""The daily who-is-on-leave email to HR Managers. The two companies are
+	this suite's own, so every list is exact; leave rows are raw inserts, as in
+	the overdue digest's suite, because the collector reads columns only."""
+
+	CO_A = "_Test Leave Today Co A"
+	CO_B = "_Test Leave Today Co B"
+	HR_A = "leave-today-hr-a@helixhr.test"
+	HR_B = "leave-today-hr-b@helixhr.test"
+	HR_ALL = "leave-today-hr-all@helixhr.test"
+	HR_OFF = "leave-today-hr-off@helixhr.test"
+	MINE = frozenset({HR_A, HR_B, HR_ALL, HR_OFF})
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		ensure_test_email_account()
+		suspend_chart_of_account_fixtures()
+		_company(self.CO_A, "TLTA")
+		_company(self.CO_B, "TLTB")
+		self._hr(self.HR_A, [self.CO_A])
+		self._hr(self.HR_B, [self.CO_B])
+		self._hr(self.HR_ALL, "all")
+		self._hr(self.HR_OFF, "all")
+		frappe.db.set_value("User", self.HR_OFF, "enabled", 0)
+		self.addCleanup(frappe.db.set_value, "User", self.HR_OFF, "enabled", 1)
+
+		self.day = reminders.company_today(self.CO_A)
+		self.since = now_datetime()
+		self._reset_guards()
+		self.addCleanup(self._reset_guards)
+		frappe.db.delete("HelixHR Message Template", {"template_key": "hr_leave_today"})
+		self.addCleanup(frappe.db.delete, "HelixHR Message Template", {"template_key": "hr_leave_today"})
+		self.people = 0
+
+	def _reset_guards(self):
+		for company in (self.CO_A, self.CO_B):
+			for offset in range(-2, 4):
+				frappe.cache.delete_value(reminders.leave_today_guard_key(company, add_days(self.day, offset)))
+
+	def _hr(self, email, orgs):
+		from helixhr.tests.utils import make_assignment
+
+		if not frappe.db.exists("User", email):
+			frappe.get_doc(
+				{
+					"doctype": "User",
+					"email": email,
+					"first_name": "HR",
+					"last_name": "Today",
+					"send_welcome_email": 0,
+					"roles": [{"doctype": "Has Role", "role": "HR Manager"}],
+				}
+			).insert(ignore_permissions=True)
+		make_assignment(email, "HR Manager", orgs)
+
+	def _leave(self, company, name, start, end, status="Approved", docstatus=1, half_day=0, half_day_date=None):
+		self.people += 1
+		employee = make_celebration_employee(
+			f"LT-{self.people}-{company[-1]}", company, "1990-01-01", "2020-01-01"
+		)
+		doc = frappe.get_doc(
+			{
+				"doctype": "Leave Application",
+				"employee": employee,
+				"employee_name": name,
+				"leave_type": "Casual Leave",
+				"from_date": str(start),
+				"to_date": str(end),
+				"status": status,
+				"docstatus": docstatus,
+				"company": company,
+				"posting_date": today(),
+				"half_day": half_day,
+				"half_day_date": str(half_day_date) if half_day_date else None,
+			}
+		)
+		doc.set_new_name()
+		doc.db_insert()
+		self.addCleanup(frappe.db.delete, "Leave Application", {"name": doc.name})
+		return doc.name
+
+	def _tick(self):
+		send = mock_send()
+		with send:
+			result = reminders.send_leave_today_digests()
+		mine = [call for call in send.calls if call[1][0] in self.MINE]
+		return result, mine
+
+	def _queued_for(self, user):
+		return frappe.get_all(
+			"Email Queue",
+			filters={
+				"creation": [">=", self.since],
+				"name": ["in", frappe.get_all("Email Queue Recipient", filters={"recipient": user}, pluck="parent")],
+			},
+			fields=["name", "message"],
+		)
+
+	def test_full_and_half_day_leave_today_is_listed_with_the_half_day_marked(self):
+		self._leave(self.CO_A, "Zed Full", add_days(self.day, -1), add_days(self.day, 2))
+		self._leave(self.CO_A, "Amy Half", self.day, self.day, half_day=1, half_day_date=self.day)
+
+		_, calls = self._tick()
+
+		mine = [c for c in calls if c[1] == [self.HR_A]]
+		self.assertEqual(len(mine), 1)
+		context = mine[0][2]
+		self.assertEqual((context["company"], context["count"]), (self.CO_A, 2))
+		self.assertEqual([p["employee_name"] for p in context["people"]], ["Amy Half", "Zed Full"])
+		self.assertEqual([p["half_day"] for p in context["people"]], [True, False])
+		from helixhr.events import helixhr_date
+
+		self.assertEqual(context["people"][1]["to_date"], helixhr_date(add_days(self.day, 2)))
+		self.assertEqual(context["day"], helixhr_date(self.day))
+
+	def test_a_half_day_on_another_day_of_the_leave_is_not_marked_today(self):
+		self._leave(
+			self.CO_A, "Other Half", self.day, add_days(self.day, 2), half_day=1, half_day_date=add_days(self.day, 2)
+		)
+		_, calls = self._tick()
+		person = next(c for c in calls if c[1] == [self.HR_A])[2]["people"][0]
+		self.assertFalse(person["half_day"])
+
+	def test_only_approved_leave_that_covers_today_is_listed(self):
+		self._leave(self.CO_A, "Listed", self.day, self.day)
+		self._leave(self.CO_A, "Pending", self.day, self.day, status="Open", docstatus=0)
+		self._leave(self.CO_A, "Rejected", self.day, self.day, status="Rejected")
+		self._leave(self.CO_A, "Cancelled", self.day, self.day, status="Cancelled", docstatus=2)
+		self._leave(self.CO_A, "Ended", add_days(self.day, -3), add_days(self.day, -1))
+		self._leave(self.CO_A, "Starts later", add_days(self.day, 1), add_days(self.day, 3))
+		self._leave(self.CO_B, "Elsewhere", self.day, self.day)
+
+		_, calls = self._tick()
+		names = [p["employee_name"] for p in next(c for c in calls if c[1] == [self.HR_A])[2]["people"]]
+		self.assertEqual(names, ["Listed"])
+
+	def test_leave_running_monday_to_wednesday_is_listed_on_tuesday_with_its_last_day(self):
+		from datetime import date
+
+		from helixhr.events import helixhr_date
+
+		monday, tuesday, wednesday = date(2026, 11, 2), date(2026, 11, 3), date(2026, 11, 4)
+		self._leave(self.CO_A, "Midweek", monday, wednesday)
+		with patch.object(reminders, "company_today", return_value=tuesday):
+			send = mock_send()
+			with send:
+				reminders.send_leave_today_digests()
+		call = next(c for c in send.calls if c[1] == [self.HR_A])
+		self.assertEqual(call[2]["people"][0]["to_date"], helixhr_date(wednesday))
+		self.addCleanup(self._reset_guards_for, tuesday)
+
+	def _reset_guards_for(self, day):
+		for company in (self.CO_A, self.CO_B):
+			frappe.cache.delete_value(reminders.leave_today_guard_key(company, day))
+
+	def test_each_manager_gets_only_the_companies_their_scope_reaches(self):
+		self._leave(self.CO_A, "In A", self.day, self.day)
+		self._leave(self.CO_B, "In B", self.day, self.day)
+
+		_, calls = self._tick()
+		seen = sorted((c[1][0], c[2]["company"]) for c in calls)
+		self.assertEqual(
+			seen,
+			sorted(
+				[(self.HR_A, self.CO_A), (self.HR_B, self.CO_B), (self.HR_ALL, self.CO_A), (self.HR_ALL, self.CO_B)]
+			),
+		)
+
+	def test_a_disabled_manager_gets_nothing_and_the_others_still_do(self):
+		self._leave(self.CO_A, "In A", self.day, self.day)
+		_, calls = self._tick()
+		recipients = {c[1][0] for c in calls}
+		self.assertNotIn(self.HR_OFF, recipients)
+		self.assertIn(self.HR_A, recipients)
+
+	def test_an_empty_day_sends_nothing_and_is_not_asked_again(self):
+		_, calls = self._tick()
+		self.assertEqual(calls, [])
+		queries = []
+		real = reminders._on_leave_on
+		with patch.object(reminders, "_on_leave_on", side_effect=lambda *a: queries.append(a) or real(*a)):
+			result, _ = self._tick()
+		self.assertEqual((queries, result["companies"]), ([], 0))
+
+	def test_a_second_tick_the_same_day_sends_nothing_and_the_next_day_sends_again(self):
+		self._leave(self.CO_A, "Away", add_days(self.day, -2), add_days(self.day, 5))
+		_, first = self._tick()
+		_, second = self._tick()
+		self.assertTrue(first)
+		self.assertEqual(second, [])
+
+		with patch.object(reminders, "company_today", return_value=add_days(self.day, 1)):
+			_, third = self._tick()
+		self.addCleanup(self._reset_guards_for, add_days(self.day, 1))
+		self.assertTrue([c for c in third if c[1] == [self.HR_A]])
+
+	def test_the_guard_survives_a_cache_clear(self):
+		self._leave(self.CO_A, "Away", self.day, self.day)
+		self._tick()
+		frappe.clear_cache()
+		_, calls = self._tick()
+		self.assertEqual(calls, [])
+
+	def test_the_guard_is_registered_as_persistent_and_the_job_runs_every_half_hour(self):
+		self.assertIn("helixhr-leave-today|*", frappe.get_hooks("persistent_cache_keys"))
+		events = frappe.get_hooks("scheduler_events")
+		self.assertIn("helixhr.reminders.send_leave_today_digests", events["cron"]["0,30 * * * *"])
+
+	def test_off_by_default_sends_no_mail_but_still_sets_the_guard(self):
+		self._leave(self.CO_A, "Away", self.day, self.day)
+		reminders.send_leave_today_digests()
+		self.assertEqual(self._queued_for(self.HR_A), [])
+		self.assertTrue(frappe.cache.get_value(reminders.leave_today_guard_key(self.CO_A, self.day)))
+
+	def test_switched_on_it_queues_one_mail_naming_the_company(self):
+		frappe.get_doc(
+			{"doctype": "HelixHR Message Template", "template_key": "hr_leave_today", "is_enabled": 1}
+		).insert(ignore_permissions=True)
+		self._leave(self.CO_A, "Away Person", self.day, self.day)
+
+		reminders.send_leave_today_digests()
+
+		mail = self._queued_for(self.HR_A)
+		self.assertEqual(len(mail), 1)
+		read = _read(mail[0].message)
+		self.assertIn(self.CO_A, read["subject"])
+		self.assertIn("Away Person", read["body"])
+		self.assertEqual(self._queued_for(self.HR_B), [])
+		for user in (self.HR_A, self.HR_ALL):
+			for row in self._queued_for(user):
+				frappe.delete_doc("Email Queue", row.name, force=True, ignore_permissions=True)
+
+	def test_each_company_sends_at_its_own_midnight_only(self):
+		from datetime import UTC, datetime
+
+		from helixhr.tests.utils import clock_at
+
+		frappe.db.set_value("Company", self.CO_A, "helixhr_time_zone", "Asia/Kolkata")
+		frappe.db.set_value("Company", self.CO_B, "helixhr_time_zone", "America/Chicago")
+		self.addCleanup(frappe.db.set_value, "Company", self.CO_A, "helixhr_time_zone", None)
+		self.addCleanup(frappe.db.set_value, "Company", self.CO_B, "helixhr_time_zone", None)
+		from datetime import date
+
+		for company in (self.CO_A, self.CO_B):
+			self._leave(company, f"Away {company[-1]}", date(2026, 10, 30), date(2026, 11, 3))
+		for day in (date(2026, 10, 31), date(2026, 11, 1)):
+			self.addCleanup(self._reset_guards_for, day)
+
+		def tick_at(instant):
+			send = mock_send()
+			with send, clock_at(instant):
+				reminders.send_leave_today_digests()
+			return sorted({c[2]["company"] for c in send.calls if c[1][0] == self.HR_ALL})
+
+		# 00:10 IST on Nov 1 is 13:40 CDT on Oct 31: both companies are new today.
+		self.assertEqual(tick_at(datetime(2026, 10, 31, 18, 40, tzinfo=UTC)), [self.CO_A, self.CO_B])
+		# 00:10 CDT on Nov 1 (the clocks go back at 02:00): only Chicago has a new day.
+		self.assertEqual(tick_at(datetime(2026, 11, 1, 5, 10, tzinfo=UTC)), [self.CO_B])
+
+
 class mock_send:
 	"""Records `send_notification` calls instead of queueing mail."""
 

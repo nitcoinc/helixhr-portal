@@ -1343,7 +1343,14 @@ class TestTemplateValidation(IntegrationTestCase):
 		for event_key, event in NOTIFICATION_EVENTS.items():
 			with self.subTest(event=event_key):
 				validate_message_template(event_key, event["subject"], event["body"])
-				message = render_message(event_key, sample_context(event_key))
+				# An event that is off until HR switches it on renders nothing
+				# without a row, so its default wording is rendered as a draft.
+				source = (
+					None
+					if event.get("default_enabled", True)
+					else {"subject": event["subject"], "body": event["body"]}
+				)
+				message = render_message(event_key, sample_context(event_key), source=source)
 				self.assertTrue(message["subject"])
 				self.assertNotIn("{{", message["html"])
 				self.assertIn(message["content"], message["html"])

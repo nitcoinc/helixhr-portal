@@ -24,7 +24,13 @@ async function seedTeamWeek(baseURL: string) {
   expect(response.ok(), await response.text()).toBeTruthy()
   const fixture = (await response.json()).message
   await api.dispose()
-  return fixture as { report_name: string; leave_type: string; leave: string }
+  return fixture as {
+    report_name: string
+    leave_type: string
+    leave: string
+    project_name: string
+    task_subject: string
+  }
 }
 
 /** The week label the page draws, so a navigation assertion is about what
@@ -177,6 +183,24 @@ test.describe('manager', () => {
     for (const row of payload.out_today) {
       expect(row).not.toHaveProperty('description')
     }
+  })
+
+  test("a report's week drawer names the project and task, never their ids", async ({
+    page,
+    baseURL,
+  }) => {
+    const fixture = await seedTeamWeek(baseURL!)
+
+    await page.goto('/helixhr/team?tab=timesheets')
+    await page.waitForLoadState('networkidle')
+    await page
+      .locator(`[data-testid="team-timesheet-row"][data-employee="${fixture.report_name}"]`)
+      .click()
+
+    const drawer = page.getByRole('dialog')
+    await expect(drawer).toContainText(fixture.project_name)
+    await expect(drawer).toContainText(fixture.task_subject)
+    await expect(drawer).not.toContainText(/PROJ-|TASK-/)
   })
 
   test('the arrows move the week and This week comes back', async ({ page, baseURL }) => {

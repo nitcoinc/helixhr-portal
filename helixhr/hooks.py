@@ -451,7 +451,12 @@ has_permission = {
 # the celebration senders -- per-company settings multiply the blast radius
 # of a hand-run `bench execute`. Plan 2026-10-15-002 KTD6: the manual
 # timesheet reminder's 24h per-(approver, company) claim too.
-persistent_cache_keys = ["helixhr-overdue-digest|*", "helixhr-celebration|*", "helixhr-timesheet-reminder|*"]
+persistent_cache_keys = [
+	"helixhr-overdue-digest|*",
+	"helixhr-celebration|*",
+	"helixhr-timesheet-reminder|*",
+	"helixhr-leave-today|*",
+]
 
 scheduler_events = {
 	"daily": [
@@ -472,6 +477,9 @@ scheduler_events = {
 			# Since 2026-10-29: each company's overdue digest at its own
 			# midnight, guarded per (company, local day).
 			"helixhr.reminders.send_overdue_digests",
+			# Each company's who-is-on-leave email to HR Managers at its own
+			# midnight, off until HR switches it on in Email templates.
+			"helixhr.reminders.send_leave_today_digests",
 		],
 	},
 	# Off by default -- helixhr.telemetry.send_ping is a no-op until an
