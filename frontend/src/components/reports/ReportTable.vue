@@ -295,7 +295,7 @@ function subtotalLabel(row) {
     <!-- Scrolls inside its own box (phone width included), so the sticky
          header and total row stay in view; scroll-padding keeps a focused
          row from hiding under either. -->
-    <div class="surface-card elev-1 max-h-[70vh] scroll-py-12 overflow-auto">
+    <div class="surface-card elev-1 max-h-[70svh] scroll-py-12 overflow-auto">
       <table class="w-full min-w-[40rem] border-separate border-spacing-0 text-sm">
         <caption class="sr-only">
           {{ caption }}

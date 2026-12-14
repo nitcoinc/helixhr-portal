@@ -65,6 +65,19 @@ test.describe('employee', () => {
     test.skip(!testInfo.project.name.startsWith('employee'), 'employee-only scenarios')
   })
 
+  // A portrait lock leaves a user whose device is mounted sideways unable to
+  // use the installed app, and nothing in the layout needs it.
+  test('the web manifest does not lock the orientation', async ({ page }) => {
+    const response = await page.request.get('/assets/helixhr/helixhr/manifest.webmanifest')
+    expect(response.ok()).toBe(true)
+    expect(await response.json()).not.toHaveProperty('orientation')
+  })
+
+  test('the viewport opts in to the full screen so safe-area insets resolve', async ({ page }) => {
+    await page.goto('/helixhr/')
+    await expect(page.locator('meta[name="viewport"]')).toHaveAttribute('content', /viewport-fit=cover/)
+  })
+
   // ── Scenario 2 ────────────────────────────────────────────────────────
   test('every primary route arrives as its own lazy chunk (P2-R21)', async ({ page }) => {
     const requested = scriptUrls(page)
@@ -565,13 +578,13 @@ test.describe('command palette loading', () => {
     expect(requested.filter(isPaletteChunk), 'the palette rode in with the cold load').toEqual([])
 
     const palette = page.getByRole('dialog', { name: 'Search' })
-    await page.keyboard.press('/')
+    await page.keyboard.press('ControlOrMeta+k')
     await expect(palette).toBeVisible()
     await expect.poll(() => requested.filter(isPaletteChunk).length).toBe(1)
     await page.keyboard.press('Escape')
     await expect(palette).toHaveCount(0)
 
-    await page.keyboard.press('/')
+    await page.keyboard.press('ControlOrMeta+k')
     await expect(palette).toBeVisible()
     await page.waitForLoadState('networkidle')
     expect(requested.filter(isPaletteChunk).length, 'fetched once').toBe(1)

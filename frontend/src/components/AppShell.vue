@@ -134,25 +134,15 @@ watch(paletteOpen, (isOpen) => {
   })
 })
 
-function isEditable(element) {
-  return (
-    !!element &&
-    (element.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName))
-  )
-}
-
-/** ⌘K / Ctrl-K, or `/` outside a text field. Neither while any dialog is
- * open -- a sheet's own keys win. Ctrl-K inside a rich-text editor is the
- * editor's (a link). */
+/** ⌘K / Ctrl-K. Not while any dialog is open -- a sheet's own keys win --
+ * and not inside a rich-text editor, where Ctrl-K is the editor's (a link).
+ * There is no bare-key shortcut: a single character cannot be turned off,
+ * and the palette is one button away. */
 function onPaletteShortcut(event) {
   if (event.defaultPrevented || event.isComposing || event.repeat) return
   const chord =
     (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key?.toLowerCase() === 'k'
-  const slash = event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey
-  if (!chord && !slash) return
-  if (anyDialogOpen()) return
-  const target = event.target
-  if (slash ? isEditable(target) : target?.isContentEditable) return
+  if (!chord || anyDialogOpen() || event.target?.isContentEditable) return
   event.preventDefault()
   openPalette()
 }
@@ -284,6 +274,9 @@ const moreIsActive = computed(() => moreItems.value.some(isActive))
 function closeMore() {
   showMore.value = false
 }
+// Back, a link inside the sheet, or a palette jump: whichever way the route
+// changed, the sheet must not stay open over the new page.
+watch(() => route.fullPath, closeMore)
 
 onMounted(() => {
   window.addEventListener('keydown', onPaletteShortcut)
@@ -311,7 +304,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-surface-gray-1 lg:flex">
+  <div class="min-h-dvh bg-surface-gray-1 lg:flex">
     <!-- R10 (WCAG 2.4.1): the first focusable element on every page. -->
     <a
       href="#main"
@@ -374,7 +367,7 @@ onUnmounted(() => {
             type="button"
             class="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-white/25 px-2 text-blue-100 hover:bg-white/10 hover:text-white"
             aria-label="Find a page, person or request"
-            aria-keyshortcuts="Control+K Meta+K /"
+            aria-keyshortcuts="Control+K Meta+K"
             :title="`Search (${paletteHint})`"
             data-testid="palette-trigger"
             @click="openPalette($event.currentTarget)"
@@ -437,12 +430,12 @@ onUnmounted(() => {
                 />
               </span>
             </button>
-            <h2
+            <p
               v-else-if="group.label"
               class="px-3 py-1 text-xs font-semibold uppercase tracking-wide text-blue-200"
             >
               {{ group.label }}
-            </h2>
+            </p>
             <div
               v-show="isOpen(group)"
               :id="`nav-group-${group.id}`"
@@ -509,15 +502,15 @@ onUnmounted(() => {
       </aside>
     </div>
 
-    <!-- min-h-screen on the phone: the outer wrapper is only a flex
+    <!-- min-h-dvh on the phone: the outer wrapper is only a flex
          container at `lg:`, so below that this column has no height for
          `main` to fill, and a page shorter than the viewport leaves its
          action bar floating mid-screen. -->
-    <div class="flex min-h-screen min-w-0 flex-1 flex-col lg:min-h-0">
+    <div class="flex min-h-dvh min-w-0 flex-1 flex-col lg:min-h-0">
       <!-- Phone/tablet app bar. The desktop identity and notification
            count live in the sidebar instead, so this is hidden there. -->
       <header
-        class="sticky top-0 z-10 flex items-center justify-between bg-field px-4 py-2.5 lg:hidden"
+        class="sticky top-0 z-10 flex items-center justify-between bg-field pb-2.5 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(0.625rem,env(safe-area-inset-top))] lg:hidden"
       >
         <router-link
           to="/"
@@ -551,11 +544,12 @@ onUnmounted(() => {
           v-if="!deskOnly"
           to="/notifications"
           class="relative flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-blue-100 hover:bg-white/10"
-          aria-label="Notifications"
+          :aria-label="unread > 0 ? `Notifications, ${unreadLabel} unread` : 'Notifications'"
         >
           <Icon name="notifications" />
           <span
             v-if="unread > 0"
+            aria-hidden="true"
             class="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-signal px-1 text-[10px] font-bold text-field"
           >
             <span class="tabular">{{ unreadLabel }}</span>
@@ -571,7 +565,7 @@ onUnmounted(() => {
         id="main"
         ref="mainEl"
         tabindex="-1"
-        class="mx-auto w-full max-w-5xl flex-1 px-4 pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] focus:outline-none sm:px-6 lg:pb-10"
+        class="mx-auto w-full max-w-5xl flex-1 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] focus:outline-none sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] lg:pb-10"
       >
         <slot />
       </main>
@@ -580,7 +574,7 @@ onUnmounted(() => {
     <!-- Phone/tablet bottom tab bar. `data-toast-clear`: toasts stack above
          it (Toaster.vue). -->
     <nav
-      class="fixed inset-x-0 bottom-0 z-10 flex bg-field pb-[env(safe-area-inset-bottom)] lg:hidden"
+      class="fixed inset-x-0 bottom-0 z-10 flex bg-field pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] lg:hidden"
       aria-label="Main"
       data-toast-clear
     >
@@ -593,9 +587,17 @@ onUnmounted(() => {
         :key="item.to"
         :to="navTarget(item)"
         :aria-current="isActive(item) ? 'page' : undefined"
-        class="flex min-h-[56px] flex-1 cursor-pointer flex-col items-center justify-center gap-1 text-[11px] font-medium active:bg-white/10"
+        class="relative flex min-h-[56px] flex-1 cursor-pointer flex-col items-center justify-center gap-1 text-[11px] font-medium active:bg-white/10"
         :class="isActive(item) ? 'text-signal' : 'text-blue-200'"
       >
+        <!-- A border, not a fill: it survives forced colours, and the
+             state is not carried by colour alone. -->
+        <span
+          v-if="isActive(item)"
+          aria-hidden="true"
+          class="absolute inset-x-3 top-0 border-t-2 border-signal"
+          data-testid="tab-indicator"
+        />
         <span class="relative">
           <Icon :name="item.icon" />
           <span
@@ -611,13 +613,19 @@ onUnmounted(() => {
       </router-link>
       <button
         ref="moreTab"
-        class="flex min-h-[56px] flex-1 cursor-pointer flex-col items-center justify-center gap-1 text-[11px] font-medium active:bg-white/10"
+        class="relative flex min-h-[56px] flex-1 cursor-pointer flex-col items-center justify-center gap-1 text-[11px] font-medium active:bg-white/10"
         :class="moreIsActive ? 'text-signal' : 'text-blue-200'"
         :aria-current="moreIsActive ? 'page' : undefined"
         :aria-expanded="showMore"
         aria-haspopup="dialog"
         @click="showMore = true"
       >
+        <span
+          v-if="moreIsActive"
+          aria-hidden="true"
+          class="absolute inset-x-3 top-0 border-t-2 border-signal"
+          data-testid="tab-indicator"
+        />
         <span class="relative">
           <Icon name="more" />
           <span
@@ -650,9 +658,10 @@ onUnmounted(() => {
             <span class="flex-1 text-left">Search</span>
           </button>
           <!-- R9: same groups as the rail, always open, no collapse control. -->
-          <section
+          <div
             v-for="group in moreGroups"
             :key="group.id"
+            :role="group.label ? 'group' : undefined"
             :aria-labelledby="group.label ? `more-group-${group.id}` : undefined"
             class="space-y-0.5"
             :class="group.label || group.id === 'bottom' ? 'pt-2' : ''"
@@ -691,7 +700,7 @@ onUnmounted(() => {
                 size="h-4 w-4"
               />
             </router-link>
-          </section>
+          </div>
           <!-- R10: the same Ask HR as the rail's footer, in the same place
                on every page's More sheet. -->
           <router-link

@@ -122,7 +122,7 @@ function discard() {
     <div
       v-show="expanded"
       :id="listId"
-      class="mt-2 max-h-[40vh] space-y-3 overflow-y-auto overscroll-contain"
+      class="mt-2 max-h-[40dvh] space-y-3 overflow-y-auto overscroll-contain"
     >
       <ol
         class="space-y-1"

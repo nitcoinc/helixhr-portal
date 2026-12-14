@@ -207,6 +207,12 @@ frappe-ui's own header renders the close control as a ghost `Button` containing 
 `aria-labelledby` points at the id that component registers. Trading a labelled close button for an
 unnamed dialog is not a fix.
 
+The same file lets the system Back gesture close a dialog where `CloseWatcher` exists (Chromium,
+so Android Chrome): each open dialog gets a watcher whose close request becomes an Escape keydown
+on the dialog, so Back runs through whatever the sheet does with Escape. A watcher is single-use,
+so a dialog that stays open gets a fresh one; a real Escape key is not also turned into a second
+close. Elsewhere Back behaves as before.
+
 One value in there is load-bearing rather than cosmetic: `.dialog-overlay { z-index: 50 }`. The
 bottom tab bar is `z-10` and therefore its own stacking context, and reka-ui portals the overlay to
 the end of `<body>` with `z-index: auto` — without a value a sheet renders *behind* the tab bar it
@@ -300,9 +306,9 @@ and Notifications follow it.
 One palette jumps to a permitted page, action, person, own request, inbox request or report
 (R7). Four ways in, all opening the same thing:
 
-- **Ctrl-K / ⌘K**, or **`/`** when focus is not in an editable field — never while any dialog is
-  open, so a sheet's own keys win; a palette still playing its close animation does not swallow
-  the next Ctrl-K.
+- **Ctrl-K / ⌘K** only — never while any dialog is open, so a sheet's own keys win; a palette
+  still playing its close animation does not swallow the next Ctrl-K. There is no bare `/`
+  shortcut: a single-character shortcut with no way to turn it off fails WCAG 2.1.4.
 - A search button beside the identity block in the desktop rail, with the shortcut as a `<kbd>`
   hint (`aria-keyshortcuts` carries it for assistive tech).
 - A search icon in the phone app bar, 44px.
@@ -445,6 +451,16 @@ you are standing on lives behind it and its sheet marks that row with `aria-curr
 tabs never claim you are nowhere. `<main>`'s bottom padding clears the tab bar *and*
 `env(safe-area-inset-bottom)`, and the unread badge is seeded from the bootstrap count so it is
 right on the first painted frame rather than a round trip later.
+
+Form factor: the manifest sets no `orientation` (the app works in either), and the viewport meta
+carries `viewport-fit=cover`, so `env(safe-area-inset-*)` resolves on a notched phone. The phone app
+bar pads the top inset, the app bar, `main` and tab bar pad the left and right insets, and the
+top-pinned search sheet pads the top. Phone heights use `dvh` (shell, NotLinked, roster draft list);
+the report table's scroller uses `svh`. The active tab, and More when the route lives behind it,
+carry a 2px top border as well as the signal ink, so state is not colour alone; the More sheet
+closes on any route change, Back included. The rail's group labels are plain text, not headings, and
+the More sheet's groups are `role="group"`, so neither adds landmarks or headings ahead of the
+page's `<h1>`. The phone Notifications link is named "Notifications, N unread".
 
 Revised in plan 2026-10-17-001 U4 (`lib/nav.js`, `lib/navGroups.js`). A **stable approver**
 (direct reports, or HR) gets Approvals in Leave's tab slot -- Home, Approvals, Timesheet, Requests,

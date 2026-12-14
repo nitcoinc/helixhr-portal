@@ -1,5 +1,5 @@
 <template>
-  <div class="flex min-h-screen items-center justify-center bg-surface-white px-4">
+  <div class="flex min-h-dvh items-center justify-center bg-surface-white px-4">
     <div
       class="max-w-sm text-center"
       :data-portal-state="state"
