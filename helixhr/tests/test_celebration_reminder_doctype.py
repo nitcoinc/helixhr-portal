@@ -13,7 +13,7 @@ the site's real rows are.
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from helixhr.tests.utils import suspend_chart_of_account_fixtures
+from helixhr.tests.utils import delete_company_if_unused, suspend_chart_of_account_fixtures
 
 
 class TestHelixHRCelebrationReminderValidate(IntegrationTestCase):
@@ -93,13 +93,7 @@ class TestHelixHRCelebrationReminderValidate(IntegrationTestCase):
 						"country": "United States",
 					}
 				).insert(ignore_permissions=True)
-		self.addCleanup(
-			frappe.delete_doc,
-			"Company",
-			other_company,
-			force=True,
-			ignore_permissions=True,
-		)
+		self.addCleanup(delete_company_if_unused, other_company)
 		foreign = make_celebration_employee(
 			"REM-FOREIGN", other_company, date_of_birth="1990-01-01", date_of_joining="2020-01-01"
 		)
@@ -162,9 +156,7 @@ class TestHelixHRCelebrationReminderValidate(IntegrationTestCase):
 						"country": "United States",
 					}
 				).insert(ignore_permissions=True)
-			self.addCleanup(
-				frappe.delete_doc, "Company", other_company, force=True, ignore_permissions=True
-			)
+			self.addCleanup(delete_company_if_unused, other_company)
 		self._reminder(recipient_mode="All employees").insert(ignore_permissions=True)
 		self.addCleanup(
 			frappe.delete_doc,
@@ -308,9 +300,7 @@ class TestSplitCelebrationRemindersByCompany(IntegrationTestCase):
 						"country": "United States",
 					}
 				).insert(ignore_permissions=True)
-			self.addCleanup(
-				frappe.delete_doc, "Company", other_company, force=True, ignore_permissions=True
-			)
+			self.addCleanup(delete_company_if_unused, other_company)
 		mine = make_celebration_employee(
 			"REM-SPL-A", self.company, date_of_birth="1990-01-01", date_of_joining="2020-01-01"
 		)

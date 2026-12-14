@@ -92,6 +92,16 @@ def suspend_chart_of_account_fixtures():
 			frappe.local.flags.ignore_chart_of_accounts = saved
 
 
+def delete_company_if_unused(company):
+	"""Cleanup for a company a test made for itself. Test rows persist between
+	classes (no rollback), so an Employee another test put there is normal;
+	Frappe refuses to delete a company that still has one, and the refusal would
+	fail the test that merely tidied up. Tests create the company only when it
+	is missing, so leaving it behind is safe."""
+	if not frappe.db.exists("Employee", {"company": company}):
+		frappe.delete_doc("Company", company, force=True, ignore_permissions=True, ignore_missing=True)
+
+
 def ensure_test_company():
 	"""ERPNext ships no Company until the setup wizard runs on a fresh
 	site. Create the one company these fixtures need if it's missing.

@@ -415,7 +415,7 @@ The host-only sign-offs (HTTPS, headers on the real host, Entra ID, mail relay) 
 | Six leave e2e specs in mid-to-late December | Seed dates near year end | Ignore until January; the product is fine |
 | Two tests on a long-lived site: leave-balance baseline, `timesheet-approval.spec.ts` | Fixture data from earlier runs | Recreate the site |
 | `Unknown column 'pan_number'` across many tests | An earlier profile test adds the field to meta and the count varies with the random class order | Re-run the area alone; it is order-dependent pollution |
-| A `('POST',) != ['POST']` check (four tests in `test_api_projects`), two preflight FAILs, the `hrms.page.employee-profile` and `erpnext.project_overview` island checks, the `custom_helixhr_u3_leak_probe` column | Present on the base commit too | Compare with your baseline |
+| On the **dev bench only**: the `hrms.page.employee-profile` and `erpnext.project_overview` island checks, and the `custom_helixhr_u3_leak_probe` column | The dev bench lacks those islands; CI has them | Compare with your baseline; CI is the judge |
 
 A failure not on your saved baseline is new, however familiar it looks.
 
@@ -432,6 +432,8 @@ A failure not on your saved baseline is new, however familiar it looks.
 | Employee not emailed | Default outgoing Email Account missing (preflight FAIL) |
 | Test passes alone, fails in the full run | Test order or leftover rows; pin the clock and own the rows (runbook "Two test-isolation traps") |
 | Fails in CI only | Upstream moved; check the upstream diff since the last green run |
+| Preflight FAIL `Employee field locks` naming a field | An upgrade added an Employee field at permlevel 0. Look at what it stores. Lock it with a Property Setter (permlevel 1) in the fixture plus a patch, as `lock_hrms_employee_profile_fields` does; list it in `helixhr_employee_open_fields_exempt` only if the employee really should edit it |
+| A test compares `allowed_http_methods_for_whitelisted_func` with a list | Frappe stores a tuple; compare `list(...)` |
 | Raw "Failed to fetch" or a code in the UI | A page reads `error.message` instead of `toPlainError` |
 
 ---

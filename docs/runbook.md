@@ -2394,3 +2394,20 @@ differs from its company's unless a Currency Exchange record exists, and a new T
 site's default currency. A company whose currency is not the site default needs an exchange record
 (rate 1 is what the error asks for) or its weeks fail at the manager's Approve. Test sites need the
 same record: `helixhr.tests.utils.ensure_test_currency_exchange`.
+
+## Preflight FAIL "Employee field locks" after an HRMS upgrade
+
+**Symptom.** `helixhr.preflight.run` (and the two preflight tests in CI) fail with
+`employee-writable at permlevel 0: <field names>`.
+
+**Cause.** HRMS adds Employee fields at permlevel 0, and role Employee can write permlevel 0 on its
+own record. HRMS v16.60 added `documents` (Employee Document, whose `status` says whether HR
+verified a file) and `profile_sections`. An employee could have marked their own document Verified
+through a raw save. HRMS's own profile page saves those two with `ignore_permissions`, so locking
+them does not stop it. `job_offer` was the same case earlier.
+
+**Fix.** Read what the field stores, then lock it: a Property Setter (`permlevel` 1) in
+`helixhr/fixtures/property_setter.json` for new sites, plus a patch under `helixhr/patches/v1_0/`
+for sites that already exist (`lock_employee_job_offer`, `lock_hrms_employee_profile_fields`). List a
+field in site config `helixhr_employee_open_fields_exempt` only when the employee really should
+edit it. Never edit the HRMS doctype.

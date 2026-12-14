@@ -83,6 +83,42 @@ class TestEmployeePermlevel(IntegrationTestCase):
 		if field:
 			self.assertEqual(field.permlevel, 1)
 
+	def test_hrms_profile_tables_are_locked_when_present(self):
+		"""HRMS v16 adds `documents` and `profile_sections` to Employee at
+		permlevel 0. `documents` rows carry the status HR sets to Verified."""
+		meta = frappe.get_meta("Employee")
+		for fieldname in ("documents", "profile_sections"):
+			field = meta.get_field(fieldname)
+			if field:
+				self.assertEqual(field.permlevel, 1, fieldname)
+
+	def test_an_employee_cannot_mark_their_own_document_verified(self):
+		if not frappe.get_meta("Employee").has_field("documents"):
+			self.skipTest("this HRMS has no Employee.documents")
+		frappe.set_user("Administrator")
+		document_type = "_Test Permlevel Passport"
+		if not frappe.db.exists("Employee Document Type", document_type):
+			frappe.get_doc({"doctype": "Employee Document Type", "document_type": document_type}).insert(
+				ignore_permissions=True
+			)
+		employee = frappe.get_doc("Employee", self.employee_name)
+		employee.set("documents", [{"document_type": document_type, "status": "Submitted"}])
+		employee.save(ignore_permissions=True)
+
+		frappe.set_user(EMPLOYEE_USER)
+		doc = frappe.get_doc("Employee", self.employee_name)
+		doc.documents[0].status = "Verified"
+		doc.append("documents", {"document_type": document_type, "status": "Verified"})
+		doc.save()
+
+		frappe.set_user("Administrator")
+		rows = frappe.get_all(
+			"Employee Document",
+			filters={"parent": self.employee_name, "parenttype": "Employee"},
+			fields=["document_type", "status"],
+		)
+		self.assertEqual(rows, [{"document_type": document_type, "status": "Submitted"}])
+
 	def test_employee_a_cannot_change_employee_b(self):
 		frappe.set_user(EMPLOYEE_USER)
 		with self.assertRaises(frappe.PermissionError):

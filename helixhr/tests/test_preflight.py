@@ -8,6 +8,7 @@ from frappe.utils import add_days, today
 from helixhr import preflight
 from helixhr.tests.utils import (
 	EMPLOYEE_USER,
+	delete_company_if_unused,
 	ensure_email_admin_user,
 	ensure_test_company,
 	leave_rules,
@@ -1508,9 +1509,7 @@ class TestPreflightCrossCompanyMailboxes(IntegrationTestCase):
 						"country": "United States",
 					}
 				).insert(ignore_permissions=True)
-			self.addCleanup(
-				frappe.delete_doc, "Company", other_company, force=True, ignore_permissions=True
-			)
+			self.addCleanup(delete_company_if_unused, other_company)
 		# Both without a User: the resolution order's first pick is then the
 		# company_email, which is the address the two share.
 		first = self._employee("DUP1", self.company, "shared-preflight@helixhr.test")
@@ -1550,9 +1549,7 @@ class TestPreflightCrossCompanyMailboxes(IntegrationTestCase):
 						"country": "United States",
 					}
 				).insert(ignore_permissions=True)
-			self.addCleanup(
-				frappe.delete_doc, "Company", other_company, force=True, ignore_permissions=True
-			)
+			self.addCleanup(delete_company_if_unused, other_company)
 		first = self._employee("LEFT1", self.company, "left-pair@helixhr.test")
 		stale = self._employee("LEFT2", other_company, "left-pair@helixhr.test")
 
