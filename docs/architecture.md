@@ -1250,7 +1250,9 @@ and `base-uri` closed. `www/helixhr.py` mints one nonce per rendered page; Vite'
 `html.cspNonce` stamps it as a Jinja placeholder on every script, style and
 preload tag, and the inline CSRF and boot scripts. The e2e suite counts
 `securitypolicyviolation` events (`cspGuard` in `tests/e2e/fixtures.ts`) and
-must see zero. The policy is **Report-Only** on purpose: enforcing it waits on
+must see zero (Chromium evaluates a Report-Only policy that names no report
+endpoint; WebKit logs that it ignores one, so the WebKit run proves only that
+the page loads). The policy is **Report-Only** on purpose: enforcing it waits on
 a production soak and on a decision between an `allow_guest` report receiver and
 an external collector. `style-src` keeps `'unsafe-inline'` and `img-src` allows
 `https:` because the sandboxed `srcdoc` email previews inherit the page policy;

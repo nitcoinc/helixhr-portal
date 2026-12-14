@@ -54,7 +54,12 @@ test('every route this identity can reach loads without a console error', async 
   let current = ''
   const errors: string[] = []
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(`${current}: ${message.text().split('\n')[0]}`)
+    if (message.type() !== 'error') return
+    const text = message.text().split('\n')[0]
+    // WebKit says so about every Report-Only policy that names no report
+    // endpoint, which the portal's does not have yet. It is not an app error.
+    if (text.includes('was delivered in report-only mode, but does not specify')) return
+    errors.push(`${current}: ${text}`)
   })
   page.on('pageerror', (error) => errors.push(`${current}: ${error.message.split('\n')[0]}`))
 
