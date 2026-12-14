@@ -153,6 +153,39 @@ There is no app-level auth code. Three Frappe mechanisms carry it:
      `HelixHR Leaving` rows with `ignore_permissions`; only System Manager
      reads that DocType in Desk.
 
+8. **Portal timesheet writes (documented `ignore_permissions` exception,
+   plan 2026-12-14-1949 KTD1).** `_timesheet_step` sets
+   `doc.flags.ignore_permissions` for one Timesheet write and puts it back in
+   a `finally`. All six portal Timesheet write points go through it, directly
+   or via `_timesheet_workflow`:
+   - the save in `_write_my_week` (`save_my_week`, `submit_my_week`);
+   - its Sent Back -> Draft `Edit` step;
+   - the `Submit` step in `submit_my_week`;
+   - the `Recall` step in `recall_my_week`;
+   - an approver's step through `_act_through_workflow`, the Timesheet
+     `act` in the decision dispatch map that `_decide_one` uses;
+   - the cancel in `_accept_timesheet_change`.
+   - What runs first: Frappe's own `doc.check_permission(ptype)` (`create`,
+     `write`, `submit` or `cancel`), and `write` too on a submit or cancel. The
+     caller has already decided who may book which project: `_validate_rows`
+     against the bookable set for the employee's own week, and the workflow's
+     transition rules plus `_may_act_on_timesheet*` for an approver.
+   - Why it is needed: ERPNext v16.60's `Timesheet.check_task_and_project_access`
+     probes `select` on every Project and Task row, and only this flag skips
+     it. `project_permissions` denies Project and Task to admin scope `none`
+     on purpose, and the Company User Permission refuses another company's
+     project. Loosening either would open `get_link_title` and
+     `get_cost_center_name` to every Employee.
+   - What else the flag skips: `validate_higher_perm_levels` (permlevel-1
+     `helixhr_decision_reason`, set only by the portal's own code on an
+     approver's step) and the second `has_permission` in
+     `_check_transition_permission` on the row just checked. Validation still
+     runs.
+   - Guarded by
+     `test_project_and_task_stay_closed_to_the_generic_routes_after_a_week_is_written`
+     (`helixhr/tests/test_api_timesheet.py`). Runbook: "Timesheet "Not
+     permitted" after the ERPNext v16.60 upgrade".
+
 Writes the employee should not be able to make are refused server-side:
 
 - `save_my_week` refuses a week that is not Draft or Sent Back, refuses projects

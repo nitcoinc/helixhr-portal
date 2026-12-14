@@ -182,20 +182,24 @@ const WARNING = /^\s*warning\b/i
  * reading `messages[0]` showed it in place of the real refusal (plan
  * 2026-11-06-001). Warnings only speak when nothing else did. No leave
  * patterns here: ERPNext's timesheet "overlaps with" would read as a leave
- * clash. `fallback` is what the action says when the failure carries no
- * sentence of its own: every server answer carries `.messages`, so an error
- * without them is a network drop or a gateway page, and its `.message` is
- * JavaScript's wording, not ours. */
+ * clash. With no messages it reads `.message` (plan 2026-12-14-1949 KTD3),
+ * except on a TypeError: that is how `fetch` rejects a network drop ("Failed
+ * to fetch", "Load failed"), and how frappe-ui's `frappeRequest` fails on a
+ * non-JSON gateway page (it reads `error.exc` off an unparsed body). Either
+ * way the wording is the browser's, not ours.
+ * `fallback` is what the action says when the failure carries no sentence of
+ * its own. */
 export function toPlainError(error, fallback = FALLBACK_ERROR) {
   const messages = (error?.messages ?? []).map(toPlainMessage).filter(Boolean)
   const refusals = messages.filter((m) => !WARNING.test(m))
   const chosen = refusals.at(-1) ?? messages.at(-1)
   // `<b>X</b>.` strips to "X ." -- close the gap before punctuation.
-  return (chosen ?? toPlainMessage(typeof error === 'string' ? error : '')).replace(/\s+([.,;:])/g, '$1') || fallback
+  const own = error instanceof TypeError ? '' : (error?.message ?? (typeof error === 'string' ? error : ''))
+  return (chosen ?? toPlainMessage(own)).replace(/\s+([.,;:])/g, '$1') || fallback
 }
 
 export function toPlainLeaveError(error) {
-  const raw = toPlainError(error, '') || toPlainMessage(error?.message ?? '')
+  const raw = toPlainError(error, '')
   for (const { test, message } of PATTERNS) {
     const match = raw.match(test)
     if (match) return message(match)

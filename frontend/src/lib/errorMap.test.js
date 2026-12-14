@@ -261,6 +261,7 @@ describe('the balance warning never hides the real refusal', () => {
   it('falls back to the error message when there are no messages', () => {
     expect(toPlainLeaveError({ messages: [], message: 'Some error' })).toBe('Some error')
     expect(toPlainLeaveError(null)).toBe(FALLBACK_ERROR)
+    expect(toPlainLeaveError(new TypeError('Failed to fetch'))).toBe(FALLBACK_ERROR)
   })
 })
 
@@ -279,11 +280,12 @@ describe('toPlainError', () => {
     expect(toPlainError('<b>Bad</b>.', 'Could not save that.')).toBe('Bad.')
   })
 
-  it('keeps the caller\'s fallback when a network drop carries only JavaScript\'s own message', () => {
+  it('reads the error message, tags stripped, when there are no messages', () => {
+    expect(toPlainError({ messages: [], message: '<b>Bad</b>.' })).toBe('Bad.')
+  })
+
+  it('keeps the caller\'s fallback when a network drop carries only the browser\'s message', () => {
     expect(toPlainError(new TypeError('Failed to fetch'), 'Could not save that.')).toBe(
-      'Could not save that.',
-    )
-    expect(toPlainError({ messages: [], message: 'Some error' }, 'Could not save that.')).toBe(
       'Could not save that.',
     )
   })
