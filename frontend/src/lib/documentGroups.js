@@ -28,7 +28,7 @@ function bucketOf(date, today) {
  * "Undated", rather than disappearing.
  */
 export function groupDocuments(rows, today) {
-  const sorted = [...(rows || [])].sort((a, b) =>
+  const sorted = (rows || []).toSorted((a, b) =>
     String(b.published_on || '').localeCompare(String(a.published_on || '')),
   )
   const groups = []

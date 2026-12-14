@@ -1,4 +1,4 @@
-import { test, expect, request, Page } from './fixtures'
+import { test, expect, request, Locator, Page } from './fixtures'
 
 // P2-U9: the gates that are cheap enough to run on every pass.
 //
@@ -32,6 +32,24 @@ const LAZY_ROUTES = [
   { path: '/helixhr/my-projects', chunk: 'MyProjects' },
 ]
 
+/** Press Tab until `target` holds focus, so `:focus-visible` is the keyboard's
+ * and not a script's. */
+async function tabTo(page: Page, target: Locator, presses = 60) {
+  for (let press = 0; press < presses; press += 1) {
+    await page.keyboard.press('Tab')
+    if (await target.evaluate((node) => node === document.activeElement)) return
+  }
+  throw new Error(`Tab never reached the target in ${presses} presses`)
+}
+
+/** The outline the browser actually draws on `target`. */
+function ringOf(target: Locator) {
+  return target.evaluate((node) => {
+    const style = getComputedStyle(node)
+    return { style: style.outlineStyle, color: style.outlineColor, width: style.outlineWidth }
+  })
+}
+
 function scriptUrls(page: Page) {
   const urls: string[] = []
   page.on('request', (request) => {
@@ -47,8 +65,26 @@ test.describe('employee', () => {
     test.skip(!testInfo.project.name.startsWith('employee'), 'employee-only scenarios')
   })
 
+  // A portrait lock leaves a user whose device is mounted sideways unable to
+  // use the installed app, and nothing in the layout needs it.
+  test('the web manifest does not lock the orientation', async ({ page }) => {
+    const response = await page.request.get('/assets/helixhr/helixhr/manifest.webmanifest')
+    expect(response.ok()).toBe(true)
+    expect(await response.json()).not.toHaveProperty('orientation')
+  })
+
+  test('the viewport opts in to the full screen so safe-area insets resolve', async ({ page }) => {
+    await page.goto('/helixhr/')
+    await expect(page.locator('meta[name="viewport"]')).toHaveAttribute('content', /viewport-fit=cover/)
+  })
+
   // ── Scenario 2 ────────────────────────────────────────────────────────
   test('every primary route arrives as its own lazy chunk (P2-R21)', async ({ page }) => {
+    // Data Saver is on, so the shell's idle warming of the tab chunks stays
+    // off and "initial payload" means what it says.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true })
+    })
     const requested = scriptUrls(page)
 
     await page.goto('/helixhr/')
@@ -76,6 +112,34 @@ test.describe('employee', () => {
         `${route.path} did not fetch a ${route.chunk} chunk: ${fetched.join(', ')}`,
       ).toBe(true)
     }
+  })
+
+  test('the tab bar chunks are fetched once the shell is idle, unless Data Saver is on', async ({ page, browser }) => {
+    const tabChunks = ['Leave', 'Timesheet', 'Requests']
+    const fetched = (urls: string[], chunk: string) =>
+      urls.some((url) => url.startsWith(`${ASSET_PREFIX}${chunk}-`))
+
+    const warmed = scriptUrls(page)
+    await page.goto('/helixhr/')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    for (const chunk of tabChunks) {
+      await expect
+        .poll(() => fetched(warmed, chunk), { message: `${chunk} was not warmed on idle`, timeout: 15_000 })
+        .toBe(true)
+    }
+
+    const context = await browser.newContext({ storageState: 'tests/.auth/employee.json' })
+    await context.addInitScript(() => {
+      Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true })
+    })
+    const saver = await context.newPage()
+    const saved = scriptUrls(saver)
+    await saver.goto('/helixhr/')
+    await expect(saver.getByRole('heading', { level: 1 })).toBeVisible()
+    await saver.waitForLoadState('networkidle')
+    await saver.waitForTimeout(7000) // past the shell's 5 s warm delay
+    for (const chunk of tabChunks) expect(fetched(saved, chunk), `${chunk} was warmed on Data Saver`).toBe(false)
+    await context.close()
   })
 
   // ── Scenario 3 ────────────────────────────────────────────────────────
@@ -235,6 +299,35 @@ test.describe('employee', () => {
     expect(nonces[0]).not.toBe(nonces[1])
   })
 
+  test('the shell preloads the hashed latin font the stylesheet names, and the browser reuses it', async ({
+    page,
+    request,
+  }) => {
+    const fontFetches: string[] = []
+    page.on('request', (r) => {
+      if (r.resourceType() === 'font') fontFetches.push(new URL(r.url()).pathname)
+    })
+    const html = await (await request.get('/helixhr/leave')).text()
+    const preloads = html.match(/<link\b[^>]*rel="preload"[^>]*>/g) || []
+    expect(preloads, 'exactly the latin face is preloaded').toHaveLength(1)
+    const tag = preloads[0]
+    expect(tag).toContain('as="font"')
+    expect(tag).toContain('type="font/woff2"')
+    expect(tag).toContain('crossorigin')
+    const href = /href="([^"]+)"/.exec(tag)![1]
+    expect(href).toMatch(/^\/assets\/helixhr\/helixhr\/assets\/archivo-latin-v25-[A-Za-z0-9_-]{8}\.woff2$/)
+
+    const css = /rel="stylesheet"[^>]*href="([^"]+)"/.exec(html)?.[1] ?? ''
+    const stylesheet = await (await request.get(css)).text()
+    expect(stylesheet, 'the stylesheet names a different font file').toContain(href.split('/').pop()!)
+
+    await page.goto('/helixhr/leave')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await page.waitForLoadState('networkidle')
+    // One request for the file: the preload was used, not fetched twice.
+    expect(fontFetches.filter((url) => url === href)).toHaveLength(1)
+  })
+
   test('a Desk page keeps only the frame-ancestors policy', async ({ request }) => {
     const response = await request.get('/app')
     const headers = response.headers()
@@ -302,6 +395,131 @@ test.describe('employee', () => {
     for (let index = 0; index < count; index += 1) {
       const box = await links.nth(index).boundingBox()
       expect(box!.height, `leave row link ${index} is ${box!.height}px tall`).toBeGreaterThanOrEqual(44)
+    }
+  })
+
+  // The focus ring, the 2px fallback corner, touch input size, reduced motion
+  // and keyboard scrolling all come from index.css, so each is read off the
+  // computed style of the shipped page rather than the stylesheet text.
+  test('keyboard focus shows the portal ring on a frappe-ui Button and a dialog close', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/helixhr/leave')
+    await page.getByRole('button', { name: 'Ask for leave' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Ask for leave' })
+    await expect(dialog).toBeVisible()
+
+    for (const target of [dialog.getByRole('button', { name: 'Close' }), dialog.getByRole('button', { name: 'Cancel' })]) {
+      await tabTo(page, target)
+      expect(await ringOf(target)).toEqual({ style: 'solid', color: 'rgb(26, 23, 20)', width: '3px' })
+    }
+  })
+
+  test('keyboard focus inside the field is the signal yellow', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/helixhr/timesheet')
+    const next = page.getByRole('button', { name: 'Next week' })
+    await expect(next).toBeVisible()
+    await tabTo(page, next)
+    expect(await ringOf(next)).toEqual({ style: 'solid', color: 'rgb(255, 210, 74)', width: '3px' })
+  })
+
+  test('a programmatic focus target is not ringed, and a rounded control keeps its radius on focus', async ({ page }) => {
+    await page.goto('/helixhr/')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    // Route changes focus <main tabindex="-1">; after a keyboard navigation
+    // that focus matches :focus-visible, and it must stay quiet.
+    await page.keyboard.press('Tab')
+    await page.locator('main').focus()
+    expect(await ringOf(page.locator('main'))).toMatchObject({ color: 'rgba(0, 0, 0, 0)' })
+
+    await page.evaluate(() => {
+      const chip = document.createElement('button')
+      chip.id = 'probe-chip'
+      chip.className = 'rounded-full border px-4'
+      chip.textContent = 'chip'
+      document.body.append(chip)
+    })
+    const chip = page.locator('#probe-chip')
+    await tabTo(page, chip)
+    expect(await chip.evaluate((node) => getComputedStyle(node).borderRadius)).toBe('9999px')
+  })
+
+  test('form controls are at least 16px under a coarse pointer, so iOS does not zoom', async ({ browser }) => {
+    const context = await browser.newContext({
+      storageState: 'tests/.auth/employee.json',
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    })
+    const page = await context.newPage()
+    await page.goto('/helixhr/profile/contact')
+    const mobile = page.getByTestId('profile-editable-cell_number').getByLabel('Mobile')
+    await expect(mobile).toBeVisible()
+    expect(await mobile.evaluate((node) => parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(16)
+    await context.close()
+  })
+
+  test('reduced motion slows a spinner without stopping it and keeps colour transitions', async ({ browser }) => {
+    const context = await browser.newContext({
+      storageState: 'tests/.auth/employee.json',
+      viewport: { width: 390, height: 844 },
+      reducedMotion: 'reduce',
+    })
+    const page = await context.newPage()
+    await page.goto('/helixhr/leave')
+    await expect(page.getByRole('heading', { level: 1, name: 'Leave' })).toBeVisible()
+
+    await page.evaluate(() => {
+      const spinner = document.createElement('span')
+      spinner.id = 'probe-spinner'
+      spinner.className = 'animate-spin'
+      document.body.append(spinner)
+    })
+    const spin = await page.locator('#probe-spinner').evaluate((node) => {
+      const animation = node.getAnimations()[0]
+      return { state: animation?.playState, seconds: parseFloat(getComputedStyle(node).animationDuration) }
+    })
+    expect(spin.state).toBe('running')
+    expect(spin.seconds).toBeGreaterThan(1)
+
+    const link = page.locator('a:visible').first()
+    await expect(link).toBeVisible()
+    expect(await link.evaluate((node) => getComputedStyle(node).transitionDuration)).toBe('0.2s')
+
+    // The sheet's scale-in is movement, so it is off here.
+    await page.getByRole('button', { name: 'Ask for leave' }).click()
+    const sheet = page.locator('.dialog-content')
+    await expect(sheet).toBeVisible()
+    expect(await sheet.evaluate((node) => getComputedStyle(node).animationName)).toBe('none')
+    await context.close()
+  })
+
+  test('keyboard focus on a long form never lands under the fixed bars at 390x844', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/helixhr/profile/contact')
+    await page.waitForLoadState('networkidle')
+    // A value this run has not used, so the sticky action bar is on screen.
+    await page
+      .getByTestId('profile-editable-cell_number')
+      .getByLabel('Mobile')
+      .fill(`+1-555-${String(Date.now() % 10000).padStart(4, '0')}`)
+    const bar = page.locator('.action-bar')
+    await expect(bar).toBeVisible()
+
+    for (let press = 0; press < 40; press += 1) {
+      await page.keyboard.press('Tab')
+      // WebKit scrolls the focused field into view on the next frame.
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+      const covered = await page.evaluate(() => {
+        const focused = document.activeElement as HTMLElement
+        if (!focused || focused === document.body) return null
+        // The bars themselves, and the links in them, are what covers.
+        if (focused.closest('.action-bar, nav[aria-label="Main"], header')) return null
+        const barTop = document.querySelector('.action-bar')!.getBoundingClientRect().top
+        const bottom = focused.getBoundingClientRect().bottom
+        return bottom > barTop + 1 ? `${focused.tagName} ends at ${bottom}, bar starts at ${barTop}` : null
+      })
+      expect(covered, `Tab ${press + 1}`).toBeNull()
     }
   })
 })
@@ -389,7 +607,7 @@ test.describe('toaster queue', () => {
     await page.goto('/helixhr/reports/leave_ledger?from_date=2000-01-01&to_date=2100-01-01')
     await expect(page.getByRole('heading', { name: 'Leave ledger', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Export', exact: true }).click()
-    await page.getByRole('menuitem', { name: /CSV/ }).click()
+    await page.getByRole('button', { name: /CSV/ }).click()
 
     // The queued message asked for the chunk itself, idle still held.
     await expect.poll(() => requested.length).toBe(1)
@@ -424,13 +642,13 @@ test.describe('command palette loading', () => {
     expect(requested.filter(isPaletteChunk), 'the palette rode in with the cold load').toEqual([])
 
     const palette = page.getByRole('dialog', { name: 'Search' })
-    await page.keyboard.press('/')
+    await page.keyboard.press('ControlOrMeta+k')
     await expect(palette).toBeVisible()
     await expect.poll(() => requested.filter(isPaletteChunk).length).toBe(1)
     await page.keyboard.press('Escape')
     await expect(palette).toHaveCount(0)
 
-    await page.keyboard.press('/')
+    await page.keyboard.press('ControlOrMeta+k')
     await expect(palette).toBeVisible()
     await page.waitForLoadState('networkidle')
     expect(requested.filter(isPaletteChunk).length, 'fetched once').toBe(1)

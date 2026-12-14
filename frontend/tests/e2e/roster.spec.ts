@@ -66,6 +66,34 @@ test.describe('employee', () => {
     await expect(page.locator('[data-testid="roster-row"]')).toHaveCount(1)
   })
 
+  test('a holiday and a weekend say so in words, and a pending change is explained inline', async ({ page }) => {
+    const response = await page.request.get('/api/method/helixhr.api.get_roster_week')
+    const real = (await response.json()).message
+    const weekday = real.days.findIndex((day: { is_weekend: boolean }) => !day.is_weekend)
+    const weekend = real.days.findIndex((day: { is_weekend: boolean }) => day.is_weekend)
+    const seeded = {
+      ...real,
+      rows: real.rows.map((r: { holidays: string[]; cells: { date: string }[] }) => ({
+        ...r,
+        holidays: [...r.holidays, r.cells[weekday].date],
+        pending_request: true,
+      })),
+    }
+    await page.route('**/api/method/helixhr.api.get_roster_week*', (route) =>
+      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ message: seeded }) }),
+    )
+    await openRoster(page)
+    const cells = page.locator('[data-testid="roster-row"] [data-testid="roster-cell"]')
+    await expect(cells.nth(weekday)).toContainText('Holiday')
+    await expect(cells.nth(weekend)).toContainText('Weekend')
+    // The words are in the cell, not only in its tint or its accessible name.
+    await expect(cells.nth(weekday).getByTestId('roster-off-word')).toBeVisible()
+
+    // Hover is not the only way to learn what "Change pending" means.
+    await expect(page.getByTestId('roster-pending-pill')).not.toHaveAttribute('title', /.+/)
+    await expect(page.getByTestId('roster-pending-note')).toContainText('waiting in Approvals')
+  })
+
   test('an empty week says so in a sentence, and no rows is an empty state', async ({ page }) => {
     const response = await page.request.get('/api/method/helixhr.api.get_roster_week')
     const real = (await response.json()).message
@@ -635,7 +663,7 @@ test.describe('manager roster requests', () => {
 
     const oneDay = sheet.getByTestId('roster-one-day')
     await oneDay.check()
-    await expect(oneDay).toHaveAttribute('aria-checked', 'true')
+    await expect(oneDay).toBeChecked()
     await expect(sheet.getByLabel('To (optional)')).toHaveCount(0)
     await expect(sheet.getByTestId('roster-skip-weekends')).toHaveCount(0)
     await expect(sheet.getByTestId('roster-skip-holidays')).toHaveCount(0)
@@ -665,8 +693,13 @@ test.describe('manager roster requests', () => {
     const monday = await sheet.getByLabel('From').inputValue()
     await page.locator('#roster-shift-type').selectOption(SHIFT)
     await sheet.getByLabel('To (optional)').fill(addDays(monday, 13))
-    const weekends = sheet.getByRole('switch', { name: 'Skip weekends' })
-    const holidays = sheet.getByRole('switch', { name: 'Skip holidays' })
+    // The native `switch` attribute: a checkbox here, a switch in Safari 17.4+.
+    const toggle = (name: string) =>
+      sheet.getByRole('checkbox', { name }).or(sheet.getByRole('switch', { name }))
+    const weekends = toggle('Skip weekends')
+    const holidays = toggle('Skip holidays')
+    await expect(weekends).not.toHaveAttribute('aria-checked')
+    await expect(weekends).not.toHaveAttribute('role')
     await expect(weekends).toBeChecked()
     await expect(holidays).toBeChecked()
     await expect(weekends).toHaveAccessibleDescription('Saturday and Sunday, unless their holiday list sets weekly offs')

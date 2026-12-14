@@ -115,6 +115,16 @@ export function addCalendarDays(value, days) {
   return iso(fromUTC(toUTC(p) + days * 86400000))
 }
 
+/** Whole calendar days from `a` to `b` (negative when `b` is earlier), `NaN`
+ * when either is not a calendar date. Noon-UTC instants, so a DST week is
+ * still seven days. */
+export function calendarDaysBetween(a, b) {
+  const pa = parts(a)
+  const pb = parts(b)
+  if (!pa || !pb) return NaN
+  return Math.round((toUTC(pb) - toUTC(pa)) / 86400000)
+}
+
 /** The Monday of the week containing `value` (KTD10: one week is always
  * Monday..Sunday, whatever the site's week-start setting says). */
 export function mondayOf(value) {
@@ -274,6 +284,7 @@ function formatter(options, timeZone) {
 
 const DATE_OPTS = { day: 'numeric', month: 'short', year: 'numeric' }
 const DATE_NO_YEAR_OPTS = { day: 'numeric', month: 'short' }
+const LONG_DATE_OPTS = { weekday: 'long', day: 'numeric', month: 'long' }
 const TIME_OPTS = { hour: 'numeric', minute: '2-digit' }
 
 /** Renders a calendar date without ever leaving the calendar: the y/m/d is
@@ -304,6 +315,14 @@ export function calendarDateOf(value) {
 export function formatDate(value) {
   const p = calendarPartsFor(value)
   return p ? renderCalendarDate(p, DATE_OPTS) : (value ?? '')
+}
+
+/** "Monday 14 December" (the locale places the comma) for a calendar date: the page header's own day. The
+ * weekday is the calendar date's, not the host's. Falls back to the raw
+ * value like `formatDate`. */
+export function formatLongDate(value) {
+  const p = calendarPartsFor(value)
+  return p ? renderCalendarDate(p, LONG_DATE_OPTS) : (value ?? '')
 }
 
 /** "9 Sep" from a day and a month integer, with no year involved at all.

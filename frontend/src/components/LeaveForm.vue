@@ -1,8 +1,10 @@
 <script setup>
 import Avatar from '@/components/Avatar.vue'
+import SheetActions from '@/components/SheetActions.vue'
 import { ref, watch, computed, onMounted, onUnmounted } from 'vue'
 import { createResource, FormControl, Button } from 'frappe-ui'
 import { toPlainLeaveError } from '@/lib/errorMap'
+import { useFieldErrors } from '@/lib/fieldErrors'
 import { today } from '@/lib/dates'
 
 // P2-U5. The ask sheet. Three things changed from the Phase 1 form and each
@@ -22,8 +24,10 @@ import { today } from '@/lib/dates'
 const props = defineProps({
   /** Values to start from, for "Edit and resend" or "Apply again". */
   initial: { type: Object, default: null },
+  /** The host's discard prompt is showing (see `useSheetClose`). */
+  confirming: { type: Boolean, default: false },
 })
-const emit = defineEmits(['applied', 'cancel'])
+const emit = defineEmits(['applied', 'cancel', 'keep', 'discard'])
 
 const context = createResource({
   url: 'helixhr.api.get_leave_form_context',
@@ -44,6 +48,16 @@ const toDate = ref(props.initial?.to_date || startingDate || today())
 const halfDay = ref(!!props.initial?.half_day)
 const description = ref(props.initial?.description || '')
 const error = ref('')
+const formEl = ref(null)
+const { count, summary, errors, errorId, aria, attrs, ensure, reset, clearOnChange, focusFirst } =
+  useFieldErrors('leave')
+clearOnChange('type', leaveType)
+clearOnChange('from_date', fromDate)
+clearOnChange('to_date', toDate)
+
+// Typed text is what a stray close would lose; the host asks before dropping it.
+const dirty = computed(() => description.value !== (props.initial?.description || ''))
+defineExpose({ dirty })
 
 const types = computed(() => context.data?.types || [])
 const approver = computed(() => context.data?.approver || '')
@@ -132,20 +146,12 @@ const blockedReason = computed(() =>
   preview.loading ? '' : preview.data?.blocked_reason || '',
 )
 
-/** Send is off until the request is describable: a type, both dates, and
- * somebody to send it to. A missing approver is the one that matters --
- * without this the form created a draft that HR Settings then refused, and
- * the employee was left with a half-made record and a validation error
- * (P2-U5 scenario 4). */
-const canSubmit = computed(
-  () =>
-    !!leaveType.value &&
-    !!fromDate.value &&
-    !!toDate.value &&
-    !missingApprover.value &&
-    !blockedReason.value &&
-    !apply.loading,
-)
+/** Missing pieces are named on Send (`submit`). What stays a blocker is a
+ * missing approver or the server's own refusal: without an approver the form
+ * created a draft that HR Settings then refused, and the employee was left
+ * with a half-made record and a validation error (P2-U5 scenario 4). The
+ * button then says so with `aria-disabled` and stays in the tab order. */
+const blocked = computed(() => missingApprover.value || !!blockedReason.value)
 
 const sendLabel = computed(() =>
   approverFirstName.value ? `Send to ${approverFirstName.value}` : 'Send',
@@ -153,7 +159,15 @@ const sendLabel = computed(() =>
 
 async function submit() {
   error.value = ''
-  if (!canSubmit.value) return
+  if (apply.loading || blocked.value) return
+  reset()
+  ensure('type', leaveType.value, 'Choose a leave type.')
+  ensure('from_date', fromDate.value, 'Choose the first day.')
+  ensure('to_date', toDate.value, 'Choose the last day.')
+  if (count.value) {
+    await focusFirst(formEl)
+    return
+  }
   try {
     const result = await apply.submit({
       leave_type: leaveType.value,
@@ -175,57 +189,107 @@ async function submit() {
 
 <template>
   <form
+    ref="formEl"
     class="space-y-4"
+    novalidate
     @submit.prevent="submit"
   >
-    <fieldset>
-      <legend class="label mb-2">
-        Type
-      </legend>
+    <p
+      v-if="summary"
+      class="surface-alert p-3 text-sm"
+      role="alert"
+    >
+      {{ summary }}
+    </p>
+    <!-- One of N: radios, so a screen reader hears "1 of 4" and the arrow keys
+         move between them. The group takes focus (tabindex -1) when no type is
+         chosen on Send. -->
+    <div
+      role="radiogroup"
+      aria-labelledby="leave-type-label"
+      aria-required="true"
+      tabindex="-1"
+      v-bind="attrs('type')"
+    >
+      <p
+        id="leave-type-label"
+        class="label mb-2"
+      >
+        Type <span
+          class="text-ink-red-3"
+          aria-hidden="true"
+        >*</span>
+      </p>
       <div class="flex flex-wrap gap-2">
-        <button
+        <label
           v-for="type in types"
           :key="type.leave_type"
-          type="button"
-          class="min-h-11 cursor-pointer rounded-full border px-4 text-sm transition-colors duration-200"
-          :class="
-            leaveType === type.leave_type
-              ? 'border-field bg-field text-white'
-              : 'border-outline-gray-2 bg-surface-white text-ink-gray-8 hover:bg-surface-gray-2'
-          "
-          :aria-pressed="leaveType === type.leave_type"
-          @click="leaveType = type.leave_type"
+          class="flex min-h-11 cursor-pointer items-center rounded-full border border-outline-gray-2 bg-surface-white px-4 text-sm text-ink-gray-8 transition-colors duration-200 hover:bg-surface-gray-2 has-[:checked]:border-field has-[:checked]:bg-field has-[:checked]:text-white has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink-gray-9"
         >
+          <input
+            v-model="leaveType"
+            type="radio"
+            name="leave-type"
+            class="sr-only"
+            :value="type.leave_type"
+          >
           <span class="font-medium">{{ chipLabel(type) }}</span>
           <span
             v-if="balanceLabel(type)"
             class="tabular ml-2"
             :class="leaveType === type.leave_type ? 'text-blue-200' : 'text-ink-gray-5'"
           >{{ balanceLabel(type) }}</span>
-        </button>
+        </label>
       </div>
+      <p
+        v-if="errors.type"
+        :id="errorId('type')"
+        class="mt-2 text-sm text-ink-red-4"
+      >
+        {{ errors.type }}
+      </p>
       <p
         v-if="context.data && !types.length"
         class="mt-2 text-sm text-ink-gray-5"
       >
         You have no leave types allocated yet. Ask HR.
       </p>
-    </fieldset>
+    </div>
 
     <div class="grid grid-cols-2 gap-3">
-      <FormControl
-        v-model="fromDate"
-        type="date"
-        label="From"
-        required
-      />
-      <FormControl
-        v-model="toDate"
-        type="date"
-        label="To"
-        :disabled="halfDay"
-        required
-      />
+      <div>
+        <FormControl
+          v-model="fromDate"
+          type="date"
+          label="From"
+          required
+          v-bind="aria('from_date')"
+        />
+        <p
+          v-if="errors.from_date"
+          :id="errorId('from_date')"
+          class="mt-1 text-sm text-ink-red-4"
+        >
+          {{ errors.from_date }}
+        </p>
+      </div>
+      <div>
+        <FormControl
+          v-model="toDate"
+          type="date"
+          label="To"
+          :disabled="halfDay"
+          required
+          v-bind="aria('to_date')"
+        />
+        <p
+          v-if="errors.to_date"
+          :id="errorId('to_date')"
+          class="mt-1 text-sm text-ink-red-4"
+        >
+          {{ errors.to_date }}
+        </p>
+      </div>
     </div>
 
     <!-- "Apply again" on an old rejection can bring back dates that have
@@ -349,17 +413,20 @@ async function submit() {
       {{ blockedReason }}
     </p>
 
-    <div
-      class="sticky bottom-0 -mx-1 flex items-center gap-2 border-t border-outline-gray-1 bg-surface-white px-1 py-3"
+    <SheetActions
+      class="sticky bottom-0 -mx-1 border-t border-outline-gray-1 bg-surface-white px-1 py-3"
+      :confirming="confirming"
+      @keep="emit('keep')"
+      @discard="emit('discard')"
     >
       <Button
         variant="solid"
         theme="blue"
-        :loading="apply.loading"
-        :disabled="!canSubmit"
+        :aria-disabled="apply.loading || blocked ? 'true' : undefined"
+        :aria-busy="apply.loading ? 'true' : undefined"
         type="submit"
       >
-        {{ sendLabel }}
+        {{ apply.loading ? 'Sending…' : sendLabel }}
       </Button>
       <Button
         variant="subtle"
@@ -368,6 +435,6 @@ async function submit() {
       >
         Cancel
       </Button>
-    </div>
+    </SheetActions>
   </form>
 </template>

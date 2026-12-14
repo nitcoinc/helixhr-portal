@@ -158,6 +158,9 @@ async function save() {
       class="surface-card elev-1 hidden overflow-x-auto sm:block"
     >
       <table class="w-full text-sm">
+        <caption class="sr-only">
+          Report access by role
+        </caption>
         <thead class="text-left text-ink-gray-6">
           <tr>
             <th

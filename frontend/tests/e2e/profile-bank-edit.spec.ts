@@ -24,6 +24,15 @@ test.describe('employee', () => {
     await expect(page.getByRole('button', { name: /Request a correction/ })).toHaveCount(0)
   })
 
+  test('a masked account number is spoken as its last four, and its bullets are hidden', async ({ page }) => {
+    await page.goto('/helixhr/profile/bank')
+    const account = page.getByTestId('profile-field-bank_ac_no')
+    // The bullets are paint; the sentence is real (visually hidden) text.
+    await expect(account.getByText('ending in 5678')).toHaveCount(1)
+    await expect(account.locator('[aria-hidden="true"]', { hasText: '••••5678' })).toHaveCount(1)
+    await expect(account.getByText('ending in 5678')).toHaveClass(/sr-only/)
+  })
+
   test('a blank passport fills in now; a wrong password is refused at its field', async ({ page }) => {
     const number = `Z${String(Date.now()).slice(-7)}`
     await page.setViewportSize({ width: 360, height: 800 })
@@ -32,7 +41,10 @@ test.describe('employee', () => {
     await page.getByRole('button', { name: 'Edit bank and ID details' }).click()
 
     const editor = page.getByTestId('bank-edit')
-    await editor.getByLabel('Passport number', { exact: true }).fill(number)
+    const passport = editor.getByLabel('Passport number', { exact: true })
+    await expect(passport).toHaveAttribute('autocapitalize', 'characters')
+    await expect(passport).toHaveAttribute('autocorrect', 'off')
+    await passport.fill(number)
     await expect(editor.getByTestId('bank-edit-route-passport')).toHaveText('Fills in now')
     // Core fields of a first fill are asked for before anything is sent.
     await expect(editor.getByTestId('bank-edit-group-error-passport')).toContainText('also give')
@@ -84,7 +96,9 @@ test.describe('employee', () => {
     await editor.getByTestId('bank-edit-bank_name').locator('input').first().fill('HDFC Bank')
     await expect(editor.getByTestId('bank-edit-route-bank')).toHaveText('Fills in now')
     await expect(editor.getByTestId('bank-edit-group-error-bank')).toContainText('also give')
-    await editor.getByTestId('bank-edit-bank_ac_no').locator('input').first().fill('123456789012')
+    const account = editor.getByTestId('bank-edit-bank_ac_no').locator('input').first()
+    await expect(account).toHaveAttribute('inputmode', 'numeric')
+    await account.fill('123456789012')
     await editor.getByTestId('bank-edit-bank_ac_no-confirm').fill('123456789012')
     const ifsc = editor.getByTestId('bank-edit-ifsc_code').locator('input').first()
     if (await ifsc.count()) await ifsc.fill('HDFC0000001')
@@ -111,8 +125,12 @@ test.describe('employee', () => {
     await editor.getByTestId('bank-edit-iban-confirm').fill(account)
     await expect(editor.getByTestId('bank-edit-route-bank')).toHaveText('Goes to HR')
     await expect(editor.getByLabel('Your password')).toHaveCount(0)
-    // Proof is required before Send.
-    await expect(editor.getByTestId('bank-edit-send')).toBeDisabled()
+    // Proof is required: Send stays pressable and names the field.
+    await editor.getByTestId('bank-edit-send').click()
+    const proof = editor.getByTestId('bank-edit-proof')
+    await expect(proof).toHaveAttribute('aria-invalid', 'true')
+    await expect(proof).toBeFocused()
+    await expect(editor.getByTestId('bank-edit-proof-error')).toHaveText('Add proof of the change.')
     await editor.getByTestId('bank-edit-proof').setInputFiles({
       name: 'bank-letter.pdf',
       mimeType: 'application/pdf',
@@ -140,7 +158,7 @@ test.describe('employee', () => {
     const panel = hr.getByTestId('work-detail')
     const review = panel.getByTestId('correction-review')
     const row = review.getByTestId('correction-row').first()
-    await expect(row.getByTestId('correction-proposed')).toHaveText(`••••${tail}`, { timeout: 10000 })
+    await expect(row.getByTestId('correction-proposed')).toContainText(`••••${tail}`, { timeout: 10000 })
     await expect(review.getByRole('link', { name: /bank-letter\.pdf/ })).toBeVisible()
     await panel.getByTestId('pick-up').click()
     await expect(panel.getByTestId('done')).toBeVisible({ timeout: 10000 })

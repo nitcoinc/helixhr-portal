@@ -24,6 +24,9 @@ const FRAPPE_UI_TRANSITIVE = [
 
 module.exports = {
   presets: [require('frappe-ui/tailwind')],
+  // `hover:` only where a pointer can hover. Without it a tapped row keeps its
+  // hover fill on a phone until the next tap elsewhere.
+  future: { hoverOnlyWhenSupported: true },
   content: [
     './index.html',
     './src/**/*.{vue,js,ts,jsx,tsx}',
@@ -59,6 +62,29 @@ module.exports = {
       fontFamily: {
         heading: ['Archivo', 'ui-sans-serif', 'system-ui', 'sans-serif'],
         sans: ['Archivo', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+      },
+      // frappe-ui sets every size in px, so a browser or OS text-size setting
+      // moved nothing. These are its tuples verbatim (size, line-height,
+      // tracking, weight) with the size in rem at the 16px default, so the
+      // default render is unchanged and the sizes now follow the user's root.
+      // Keep in step with `fontSize` in node_modules/frappe-ui/tailwind/plugin.js.
+      fontSize: {
+        '2xs': ['0.6875rem', { lineHeight: '1.15', letterSpacing: '0.01em', fontWeight: '420' }],
+        xs: ['0.75rem', { lineHeight: '1.15', letterSpacing: '0.02em', fontWeight: '420' }],
+        sm: ['0.8125rem', { lineHeight: '1.15', letterSpacing: '0.02em', fontWeight: '420' }],
+        base: ['0.875rem', { lineHeight: '1.15', letterSpacing: '0.02em', fontWeight: '420' }],
+        lg: ['1rem', { lineHeight: '1.15', letterSpacing: '0.02em', fontWeight: '400' }],
+        xl: ['1.125rem', { lineHeight: '1.15', letterSpacing: '0.01em', fontWeight: '400' }],
+        '2xl': ['1.25rem', { lineHeight: '1.15', letterSpacing: '0.01em', fontWeight: '400' }],
+        '3xl': ['1.5rem', { lineHeight: '1.15', letterSpacing: '0.005em', fontWeight: 400 }],
+        'p-2xs': ['0.6875rem', { lineHeight: '1.6', letterSpacing: '0.01em', fontWeight: '420' }],
+        'p-xs': ['0.75rem', { lineHeight: '1.6', letterSpacing: '0.02em', fontWeight: '420' }],
+        'p-sm': ['0.8125rem', { lineHeight: '1.5', letterSpacing: '0.02em', fontWeight: '420' }],
+        'p-base': ['0.875rem', { lineHeight: '1.5', letterSpacing: '0.02em', fontWeight: '420' }],
+        'p-lg': ['1rem', { lineHeight: '1.5', letterSpacing: '0.02em', fontWeight: '400' }],
+        'p-xl': ['1.125rem', { lineHeight: '1.42', letterSpacing: '0.01em', fontWeight: '400' }],
+        'p-2xl': ['1.25rem', { lineHeight: '1.38', letterSpacing: '0.01em', fontWeight: '400' }],
+        'p-3xl': ['1.5rem', { lineHeight: '1.2', letterSpacing: '0.005em', fontWeight: 400 }],
       },
       colors: {
         // ── Signal brand green ──────────────────────────────────────────

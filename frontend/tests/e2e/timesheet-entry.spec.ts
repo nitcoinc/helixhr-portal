@@ -1,4 +1,4 @@
-import { test, expect, request, Browser, APIRequestContext } from './fixtures'
+import { test, expect, request, Browser, APIRequestContext, Page } from './fixtures'
 
 // P2-U6. Weekly entry, the copy actions, history, and the duplicate-action
 // protection -- everything the employee does *before* a manager sees the
@@ -201,7 +201,7 @@ test.describe.serial('timesheet entry', () => {
     // width, and only one of them is displayed.
     const dayList = page.getByTestId('week-days')
     await dayList.getByRole('button', { name: /Add time to Mon/ }).click()
-    await dayList.getByLabel(/^Project for row/).selectOption({ label: PROJECT_NAME })
+    await dayList.getByLabel(/^Project, row/).selectOption({ label: PROJECT_NAME })
     const hours = dayList.getByLabel(new RegExp(`^Hours on ${PROJECT_NAME}$`))
     await hours.fill('4')
     await hours.blur()
@@ -372,7 +372,7 @@ test.describe.serial('timesheet entry', () => {
     // Monday already books this project (from the first test); give that
     // day's row its own note.
     await page.getByRole('tab', { name: /^Mon / }).click()
-    const note = dayList.getByLabel(/^Note for row/)
+    const note = dayList.getByLabel(/^Note, row/)
     await note.fill("Monday's own note")
     await note.blur()
 
@@ -382,9 +382,9 @@ test.describe.serial('timesheet entry', () => {
     // note silently overwriting, or being overwritten by, the other's.
     await page.getByRole('tab', { name: /^Wed / }).click()
     await dayList.getByRole('button', { name: /Add time to Wed/ }).click()
-    await dayList.getByLabel(/^Project for row/).selectOption({ label: PROJECT_NAME })
+    await dayList.getByLabel(/^Project, row/).selectOption({ label: PROJECT_NAME })
     await dayList.getByLabel(new RegExp(`^Hours on ${PROJECT_NAME}$`)).fill('2')
-    const wedNote = dayList.getByLabel(/^Note for row/)
+    const wedNote = dayList.getByLabel(/^Note, row/)
     await wedNote.fill("Wednesday's different note")
     await wedNote.blur()
 
@@ -402,9 +402,9 @@ test.describe.serial('timesheet entry', () => {
     // each day still carries its own note rather than the other's (R11).
     await page.reload()
     await page.getByRole('tab', { name: /^Mon / }).click()
-    await expect(dayList.getByLabel(/^Note for row/)).toHaveValue("Monday's own note")
+    await expect(dayList.getByLabel(/^Note, row/)).toHaveValue("Monday's own note")
     await page.getByRole('tab', { name: /^Wed / }).click()
-    await expect(dayList.getByLabel(/^Note for row/)).toHaveValue("Wednesday's different note")
+    await expect(dayList.getByLabel(/^Note, row/)).toHaveValue("Wednesday's different note")
 
     // Thursday has nothing yet, so the nearest booked day before it --
     // Wednesday -- offers "Copy them". Accepting it must bring Wednesday's
@@ -413,15 +413,15 @@ test.describe.serial('timesheet entry', () => {
     // accident rather than by day).
     await page.getByRole('tab', { name: /^Thu / }).click()
     await page.getByRole('button', { name: 'Copy them' }).click()
-    await expect(dayList.getByLabel(/^Note for row/)).toHaveValue("Wednesday's different note")
+    await expect(dayList.getByLabel(/^Note, row/)).toHaveValue("Wednesday's different note")
 
     // Clearing a note saves as empty, not as whatever was there before.
-    await dayList.getByLabel(/^Note for row/).fill('')
+    await dayList.getByLabel(/^Note, row/).fill('')
     await page.getByRole('button', { name: 'Save', exact: true }).click()
     await expect(page.getByText('Saved just now')).toBeVisible({ timeout: 10000 })
     await page.reload()
     await page.getByRole('tab', { name: /^Thu / }).click()
-    await expect(dayList.getByLabel(/^Note for row/)).toHaveValue('')
+    await expect(dayList.getByLabel(/^Note, row/)).toHaveValue('')
 
     await context.close()
   })
@@ -492,7 +492,7 @@ test.describe.serial('timesheet entry', () => {
     const grid = page.getByTestId('week-grid')
     await grid.getByRole('button', { name: '+ Add a project row' }).click()
 
-    const picker = grid.getByRole('combobox', { name: /^Project for row/ }).last()
+    const picker = grid.getByRole('combobox', { name: /^Project, row/ }).last()
     await expect(picker).toBeVisible()
     await expect(picker.locator('option:checked')).toHaveText('Choose a project')
     await expect(picker).toHaveCSS('border-style', 'solid')
@@ -502,7 +502,7 @@ test.describe.serial('timesheet entry', () => {
     await expect(grid.getByTestId('start-here').last()).toHaveText(
       'Start here: choose a project, then enter hours.',
     )
-    const task = grid.getByRole('combobox', { name: /^Task for row/ }).last()
+    const task = grid.getByRole('combobox', { name: /^Task, row/ }).last()
     await expect(task).toBeDisabled()
 
     await picker.selectOption({ label: PROJECT_NAME })
@@ -526,7 +526,7 @@ test.describe.serial('timesheet entry', () => {
     await expect(empty).toBeVisible()
     await expect(empty).toContainText("You're not on any project yet")
     await expect(empty.getByRole('link', { name: 'Ask HR' })).toBeVisible()
-    await expect(page.getByRole('combobox', { name: /^Project for row/ })).toHaveCount(0)
+    await expect(page.getByRole('combobox', { name: /^Project, row/ })).toHaveCount(0)
     await context.close()
   })
   // Plan 2026-10-05-001 U5 (R1, R3, R4). The month overview opens the week
@@ -609,6 +609,130 @@ test.describe.serial('timesheet entry', () => {
     expect(b!.y).toBeGreaterThan(a!.y + a!.height - 1)
     await page.getByRole('button', { name: 'Next month' }).click()
     await expect(page).toHaveURL(/\?month=\d{4}-\d{2}$/)
+    await context.close()
+  })
+
+  // frappe-ui keeps whichever response landed last. Two quick week changes
+  // whose answers cross must leave the page on the week it names, not on the
+  // week that happened to answer late. The first test's weeks are used:
+  // SOURCE_WEEK is a draft with hours, TARGET_WEEK is waiting on a manager.
+  async function holdWeek(page: Page, week: string, ms: number) {
+    await page.route('**/api/method/helixhr.api.get_my_week*', async (route) => {
+      const request = route.request()
+      const asked = request.postData()
+        ? request.postDataJSON()?.week_start
+        : new URL(request.url()).searchParams.get('week_start')
+      if (asked === week) {
+        await new Promise((resolve) => setTimeout(resolve, ms))
+      }
+      await route.continue()
+    })
+  }
+
+  async function weekHours(weekStart: string) {
+    const api = await admin()
+    const employee = await getValue(api, 'Employee', { user_id: 'employee@helixhr.test' }, 'name')
+    const sheets = await api.get(
+      '/api/method/frappe.client.get_list?doctype=Timesheet&filters=' +
+        encodeURIComponent(
+          JSON.stringify({ employee, start_date: weekStart, docstatus: ['!=', 2] }),
+        ) +
+        '&fields=' +
+        encodeURIComponent(JSON.stringify(['name', 'total_hours'])) +
+        '&limit_page_length=0',
+    )
+    const rows = (await sheets.json())?.message || []
+    await api.dispose()
+    return rows.map((row: { total_hours: number }) => row.total_hours)
+  }
+
+  test('a week that answers late does not replace the week the page is on, and Save still writes that week', async ({
+    browser,
+  }: {
+    browser: Browser
+  }) => {
+    test.setTimeout(60000)
+    const [before] = await weekHours(SOURCE_WEEK)
+    expect(before).toBeGreaterThan(0)
+    const context = await phone(browser)
+    const page = await context.newPage()
+    // Opens on the week after TARGET_WEEK; two steps back reach SOURCE_WEEK.
+    await page.goto(`/helixhr/timesheet/${addDays(TARGET_WEEK, 7)}`)
+    await expect(page.getByTestId('week-days')).toBeVisible({ timeout: 10000 })
+    await page.getByRole('button', { name: 'Previous week' }).click()
+    await expect(page).toHaveURL(new RegExp(`/timesheet/${TARGET_WEEK}$`))
+    await expect(page.getByTestId('week-banner')).toBeVisible()
+    await page.getByRole('button', { name: 'Previous week' }).click()
+    await expect(page).toHaveURL(new RegExp(`/timesheet/${SOURCE_WEEK}$`))
+    await expect(page.getByTestId('week-banner')).toHaveCount(0)
+    // The loading state hides the arrows, so the second change is Back then
+    // Forward: the earlier week is asked for, and the page moves on before
+    // it answers.
+    await holdWeek(page, TARGET_WEEK, 1500)
+    await page.goBack()
+    await expect(page).toHaveURL(new RegExp(`/timesheet/${TARGET_WEEK}$`))
+    await page.goForward()
+    await expect(page).toHaveURL(new RegExp(`/timesheet/${SOURCE_WEEK}$`))
+    const total = page.getByText(`${before} of 40 hours this week`)
+    await expect(total).toBeVisible({ timeout: 10000 })
+
+    // Let the held answer land, then check it changed nothing.
+    await page.waitForTimeout(2500)
+    await expect(page.getByTestId('week-banner')).toHaveCount(0)
+    await expect(total).toBeVisible()
+    const save = page.getByRole('button', { name: 'Save', exact: true })
+    await expect(save).toBeEnabled()
+    await save.click()
+    await expect(page.getByText('Saved just now')).toBeVisible({ timeout: 10000 })
+
+    expect(await weekHours(SOURCE_WEEK)).toEqual([before])
+    await context.close()
+  })
+
+  test('the banner and the change token stay on the current week when the earlier week lands last', async ({
+    browser,
+  }: {
+    browser: Browser
+  }) => {
+    test.setTimeout(60000)
+    const context = await phone(browser)
+    const page = await context.newPage()
+    await page.goto(`/helixhr/timesheet/${addDays(SOURCE_WEEK, -7)}`)
+    await expect(page.getByTestId('week-days')).toBeVisible({ timeout: 10000 })
+    await page.getByRole('button', { name: 'Next week' }).click()
+    await expect(page).toHaveURL(new RegExp(`/timesheet/${SOURCE_WEEK}$`))
+    await page.getByRole('button', { name: 'Next week' }).click()
+    await expect(page).toHaveURL(new RegExp(`/timesheet/${TARGET_WEEK}$`))
+    await holdWeek(page, SOURCE_WEEK, 1500)
+    await page.goBack()
+    await expect(page).toHaveURL(new RegExp(`/timesheet/${SOURCE_WEEK}$`))
+    await page.goForward()
+    await expect(page).toHaveURL(new RegExp(`/timesheet/${TARGET_WEEK}$`))
+    const banner = page.getByTestId('week-banner')
+    await expect(banner).toContainText('Waiting for', { timeout: 10000 })
+    await page.waitForTimeout(2000)
+    await expect(banner).toContainText('Waiting for')
+
+    // Recall carries the week's own `modified`; the request is stopped before
+    // it changes anything, so the week stays pending for the next test.
+    let sent: string | undefined
+    await page.route('**/api/method/helixhr.api.recall_my_week*', (route) => {
+      sent = route.request().postDataJSON()?.expected_modified
+      return route.abort()
+    })
+    await banner.getByRole('button', { name: 'Recall week' }).click()
+    await expect.poll(() => sent).toBeTruthy()
+
+    const api = await admin()
+    const employee = await getValue(api, 'Employee', { user_id: 'employee@helixhr.test' }, 'name')
+    const modified = await getValue(
+      api,
+      'Timesheet',
+      { employee, start_date: TARGET_WEEK, docstatus: ['!=', 2] },
+      'modified',
+    )
+    expect(String(modified).slice(0, 19)).toBe(String(sent).slice(0, 19))
+    await api.dispose()
     await context.close()
   })
 })

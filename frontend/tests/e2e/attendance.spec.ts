@@ -201,6 +201,37 @@ test.describe('employee', () => {
     )
   })
 
+  test('a month that answers late does not replace the month the page is on', async ({ page }) => {
+    const bootstrap = await page.request.get('/api/method/helixhr.api.get_portal_bootstrap')
+    const [year, month] = ((await bootstrap.json()).message.today as string).split('-').map(Number)
+    const previous = month === 1 ? `${year - 1}-12-01` : `${year}-${String(month - 1).padStart(2, '0')}-01`
+
+    await page.route('**/api/method/helixhr.api.get_my_attendance*', async (route) => {
+      const request = route.request()
+      const asked = request.postData()
+        ? request.postDataJSON()?.from_date
+        : new URL(request.url()).searchParams.get('from_date')
+      if (asked !== previous) return route.continue()
+      // The previous month answers after the page has moved on, with a
+      // summary the current month does not have.
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      const response = await route.fetch()
+      const body = await response.json()
+      await route.fulfill({
+        response,
+        json: { ...body, message: { ...body.message, summary: { Present: 77 } } },
+      })
+    })
+    await page.goto('/helixhr/attendance')
+    await expect(page.locator('button[data-day]').first()).toBeVisible()
+    await page.getByRole('button', { name: 'Previous month' }).click()
+    await page.getByRole('button', { name: 'Next month' }).click()
+    await expect(page.locator('button[data-day]').first()).toBeVisible()
+    await page.waitForTimeout(2500)
+    await expect(page.getByText('77', { exact: true })).toHaveCount(0)
+    await expect(page.locator('button[data-day]').first()).toBeVisible()
+  })
+
   test('the month bounds are the API contract, not just the picker (P2-R22)', async ({
     page,
     baseURL,

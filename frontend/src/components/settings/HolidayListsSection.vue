@@ -1,6 +1,7 @@
 <script setup>
 import { reactive, ref } from 'vue'
 import { createResource, FormControl, Button } from 'frappe-ui'
+import { useFieldErrors } from '@/lib/fieldErrors'
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -21,6 +22,12 @@ const form = reactive({
   holidays: [],
 })
 const formError = ref('')
+const formEl = ref(null)
+const { count, summary, errors, errorId, aria, ensure, reset: resetErrors, clearOnChange, focusFirst } =
+  useFieldErrors('holiday-list')
+clearOnChange('holiday_list_name', () => form.holiday_list_name)
+clearOnChange('from_date', () => form.from_date)
+clearOnChange('to_date', () => form.to_date)
 
 const detail = createResource({
   url: 'frappe.client.get',
@@ -38,11 +45,13 @@ function startCreate() {
     holidays: [],
   })
   formError.value = ''
+  resetErrors()
 }
 
 async function startEdit(row) {
   editing.value = row.name
   formError.value = ''
+  resetErrors()
   Object.assign(form, {
     holiday_list_name: row.holiday_list_name,
     from_date: row.from_date || '',
@@ -51,14 +60,20 @@ async function startEdit(row) {
     holidays: [],
   })
   const doc = await detail.submit(row.name)
-  form.holidays = (doc.holidays || []).map((h) => ({
-    holiday_date: h.holiday_date,
-    description: h.description || '',
-  }))
+  form.holidays = (doc.holidays || []).map((h) => holidayRow(h.holiday_date, h.description || ''))
+}
+
+// Rows are removable and editable, so each carries a client id to key on:
+// keyed by index, removing one row would hand its typed date and focus to
+// the next. The id is never sent (see `save`).
+let nextHolidayId = 0
+function holidayRow(holiday_date, description) {
+  nextHolidayId += 1
+  return { _id: nextHolidayId, holiday_date, description }
 }
 
 function addHoliday() {
-  form.holidays.push({ holiday_date: '', description: '' })
+  form.holidays.push(holidayRow('', ''))
 }
 
 function removeHoliday(index) {
@@ -73,8 +88,17 @@ function cancel() {
 const save = createResource({ url: 'helixhr.api.save_holiday_list', method: 'POST' })
 
 async function submit() {
+  if (save.loading) return
   formError.value = ''
   const isNew = editing.value === '__new__'
+  resetErrors()
+  if (isNew) ensure('holiday_list_name', form.holiday_list_name, 'Give the list a name.')
+  ensure('from_date', form.from_date, 'Choose the first date.')
+  ensure('to_date', form.to_date, 'Choose the last date.')
+  if (count.value) {
+    await focusFirst(formEl)
+    return
+  }
   try {
     await save.submit({
       name: isNew ? form.holiday_list_name : editing.value,
@@ -82,7 +106,9 @@ async function submit() {
       from_date: form.from_date,
       to_date: form.to_date,
       weekly_off: form.weekly_off,
-      holidays: form.holidays.filter((h) => h.holiday_date),
+      holidays: form.holidays
+        .filter((h) => h.holiday_date)
+        .map(({ holiday_date, description }) => ({ holiday_date, description })),
     })
     editing.value = null
     emit('saved')
@@ -123,6 +149,7 @@ async function submit() {
         </div>
         <Button
           variant="ghost"
+          :label="`Edit ${row.holiday_list_name}`"
           @click="startEdit(row)"
         >
           Edit
@@ -136,27 +163,70 @@ async function submit() {
       </p>
     </div>
 
-    <div
+    <form
       v-if="editing"
+      ref="formEl"
       class="surface-card elev-1 space-y-4 p-4"
+      novalidate
       data-testid="settings-holiday-list-form"
+      @submit.prevent="submit"
     >
-      <FormControl
-        v-model="form.holiday_list_name"
-        label="Name"
-        :disabled="editing !== '__new__'"
-      />
+      <p
+        v-if="summary"
+        class="surface-alert p-3 text-sm"
+        role="alert"
+      >
+        {{ summary }}
+      </p>
+      <div>
+        <FormControl
+          v-model="form.holiday_list_name"
+          label="Name"
+          :disabled="editing !== '__new__'"
+          :required="editing === '__new__'"
+          v-bind="aria('holiday_list_name')"
+        />
+        <p
+          v-if="errors.holiday_list_name"
+          :id="errorId('holiday_list_name')"
+          class="mt-1 text-sm text-ink-red-4"
+        >
+          {{ errors.holiday_list_name }}
+        </p>
+      </div>
       <div class="grid grid-cols-2 gap-3">
-        <FormControl
-          v-model="form.from_date"
-          type="date"
-          label="From date"
-        />
-        <FormControl
-          v-model="form.to_date"
-          type="date"
-          label="To date"
-        />
+        <div>
+          <FormControl
+            v-model="form.from_date"
+            type="date"
+            label="From date"
+            required
+            v-bind="aria('from_date')"
+          />
+          <p
+            v-if="errors.from_date"
+            :id="errorId('from_date')"
+            class="mt-1 text-sm text-ink-red-4"
+          >
+            {{ errors.from_date }}
+          </p>
+        </div>
+        <div>
+          <FormControl
+            v-model="form.to_date"
+            type="date"
+            label="To date"
+            required
+            v-bind="aria('to_date')"
+          />
+          <p
+            v-if="errors.to_date"
+            :id="errorId('to_date')"
+            class="mt-1 text-sm text-ink-red-4"
+          >
+            {{ errors.to_date }}
+          </p>
+        </div>
       </div>
       <div class="space-y-1.5">
         <label
@@ -192,7 +262,7 @@ async function submit() {
         </div>
         <div
           v-for="(holiday, index) in form.holidays"
-          :key="index"
+          :key="holiday._id"
           class="mb-2 flex items-end gap-2"
           data-testid="settings-holiday-row"
         >
@@ -210,6 +280,7 @@ async function submit() {
           <Button
             variant="ghost"
             theme="red"
+            :label="`Remove ${holiday.description || `holiday ${index + 1}`}`"
             @click="removeHoliday(index)"
           >
             Remove
@@ -234,10 +305,11 @@ async function submit() {
         <Button
           variant="solid"
           theme="blue"
-          :loading="save.loading"
-          @click="submit"
+          type="submit"
+          :aria-disabled="save.loading ? 'true' : undefined"
+          :aria-busy="save.loading ? 'true' : undefined"
         >
-          Save
+          {{ save.loading ? 'Saving…' : 'Save' }}
         </Button>
         <Button
           variant="ghost"
@@ -246,6 +318,6 @@ async function submit() {
           Cancel
         </Button>
       </div>
-    </div>
+    </form>
   </div>
 </template>

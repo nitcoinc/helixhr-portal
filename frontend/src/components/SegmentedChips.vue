@@ -1,8 +1,12 @@
 <script setup>
+import { computed, onUpdated, ref, watch } from 'vue'
+import { edgeMask, edgesOf } from '@/lib/edgeFade'
+
 // Plan 2026-10-17-001 U3 (R17). The one filter-chip row: toggle buttons with
 // `aria-pressed` inside a named group, the style Requests' work filter
 // already uses. One line that scrolls sideways on a phone rather than
-// wrapping into a second row; 44px tall at every pointer.
+// wrapping into a second row; 44px tall at every pointer. The scrollbar is
+// hidden, so an edge with more chips beyond it fades (the way TabBar does).
 defineProps({
   /** `{ value, label, count?, testid? }`. `value` may be null (an "All"
    * chip); `testid` lands on that chip's button. */
@@ -15,13 +19,47 @@ defineProps({
   disabled: { type: Boolean, default: false },
 })
 const emit = defineEmits(['update:modelValue'])
+
+const root = ref(null)
+const fadeLeft = ref(false)
+const fadeRight = ref(false)
+
+function measure() {
+  if (!root.value) return
+  const edges = edgesOf(root.value)
+  fadeLeft.value = edges.left
+  fadeRight.value = edges.right
+}
+
+watch(
+  root,
+  (el, _previous, onCleanup) => {
+    if (!el) return
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    onCleanup(() => observer.disconnect())
+  },
+  { flush: 'post' },
+)
+// A count or a label can change the row's width without resizing it.
+onUpdated(measure)
+
+const maskStyle = computed(() => {
+  const mask = edgeMask(fadeLeft.value, fadeRight.value)
+  return mask ? { maskImage: mask } : undefined
+})
 </script>
 
 <template>
   <div
+    ref="root"
     class="flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     role="group"
     :aria-label="label"
+    :style="maskStyle"
+    @scroll.passive="measure"
   >
     <button
       v-for="option in options"
@@ -31,7 +69,7 @@ const emit = defineEmits(['update:modelValue'])
       :class="
         modelValue === option.value
           ? 'border-outline-gray-3 bg-surface-gray-3 text-ink-gray-9'
-          : 'border-outline-gray-2 text-ink-gray-7 hover:bg-surface-gray-2'
+          : 'border-outline-gray-2 text-ink-gray-7 hover:bg-surface-gray-2 active:bg-surface-gray-3'
       "
       :aria-pressed="modelValue === option.value ? 'true' : 'false'"
       :disabled="disabled"

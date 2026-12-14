@@ -1,8 +1,10 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { createResource, Dialog, Button } from 'frappe-ui'
+import SheetActions from '@/components/SheetActions.vue'
 import { FALLBACK_ERROR, toPlainMessage } from '@/lib/errorMap'
 import { formatDate, isDueBy } from '@/lib/dates'
+import { useSheetClose } from '@/lib/useSheetClose'
 
 // Plan 2026-10-22-001 U5 (R9, R10, R12, R14, R18). HR relieves a person, or
 // changes the leaving already set, in the same Dialog-as-sheet RosterShiftSheet
@@ -36,6 +38,14 @@ const form = reactive({ leaving_date: '', reason: '', new_manager: '' })
 const find = ref('')
 const errors = reactive({})
 const error = ref('')
+
+const sheet = useSheetClose({
+  open,
+  dirty: () =>
+    form.leaving_date !== (props.leaving?.leaving_date || '') ||
+    form.reason !== (props.leaving?.reason || '') ||
+    form.new_manager !== (props.leaving?.new_manager || ''),
+})
 
 const relieve = createResource({ url: 'helixhr.api.relieve_employee', method: 'POST' })
 
@@ -138,8 +148,10 @@ const errorClass = 'mt-1 text-sm text-ink-red-4'
 
 <template>
   <Dialog
-    v-model="open"
+    :model-value="open"
     :options="{ title, size: 'sm' }"
+    disable-outside-click-to-close
+    @update:model-value="sheet.onUpdate"
   >
     <template #body-content>
       <form
@@ -311,8 +323,11 @@ const errorClass = 'mt-1 text-sm text-ink-red-4'
           {{ error }}
         </p>
 
-        <div
-          class="sticky bottom-0 -mx-1 flex flex-wrap items-center gap-2 border-t border-outline-gray-1 bg-surface-white px-1 py-3"
+        <SheetActions
+          class="sticky bottom-0 -mx-1 border-t border-outline-gray-1 bg-surface-white px-1 py-3"
+          :confirming="sheet.confirming.value"
+          @keep="sheet.keep"
+          @discard="sheet.discard"
         >
           <Button
             v-if="step === 'form'"
@@ -334,11 +349,11 @@ const errorClass = 'mt-1 text-sm text-ink-red-4'
           <Button
             variant="subtle"
             type="button"
-            @click="step === 'confirm' ? (step = 'form') : (open = false)"
+            @click="step === 'confirm' ? (step = 'form') : sheet.requestClose()"
           >
             {{ step === 'confirm' ? 'Back' : 'Close' }}
           </Button>
-        </div>
+        </SheetActions>
       </form>
     </template>
   </Dialog>

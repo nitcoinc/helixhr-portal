@@ -355,7 +355,9 @@ const router = createRouter({
   // real popstate, so forward navigation still starts at the top.
   scrollBehavior(to, from, savedPosition) {
     if (savedPosition) return savedPosition
-    if (to.hash) return { el: to.hash }
+    // `top` clears the sticky header; the router measures the target itself,
+    // so the stylesheet's scroll-padding does not reach it.
+    if (to.hash) return { el: to.hash, top: 72 }
     return { top: 0 }
   },
 })
@@ -377,6 +379,15 @@ router.beforeEach(async (to) => {
   // An unknown URL is answerable without knowing who is asking, and asking
   // would only turn a typo into a login round trip.
   if (to.name === 'NotFound') return true
+
+  // vue-router loads a lazy page only after every guard has resolved, so on a
+  // hard load the page chunk would wait for the bootstrap answer. Start it
+  // now; the module map hands the router's own import() the same download. A
+  // failed prefetch is the router's to report when it loads the page itself.
+  for (const record of to.matched) {
+    const load = record.components?.default
+    if (typeof load === 'function') Promise.resolve(load()).catch(() => {})
+  }
 
   await ensureBootstrap()
 

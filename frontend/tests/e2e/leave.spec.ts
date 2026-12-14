@@ -1,4 +1,4 @@
-import { test, expect, request, APIRequestContext } from './fixtures'
+import { test, expect, request, APIRequestContext, Page } from './fixtures'
 
 // P2-U5. Leave, end to end: the ask sheet's server-derived preview, the
 // manager's reason on a sent-back request, and withdrawal by lifecycle.
@@ -157,11 +157,20 @@ test.describe('employee', () => {
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
 
-    // The type is a chip carrying its own balance, not a select.
-    const casual = dialog.getByRole('button', { name: /^Casual/ })
-    await expect(casual).toBeVisible()
-    await casual.click()
-    await expect(casual).toHaveAttribute('aria-pressed', 'true')
+    // The type is a radio chip carrying its own balance, not a select.
+    const casual = dialog.getByRole('radio', { name: /^Casual/ })
+    await expect(casual).toBeAttached()
+    await dialog.locator('label').filter({ hasText: /^Casual/ }).click()
+    await expect(casual).toBeChecked()
+    // One-of-N: an arrow key moves the choice to the next type.
+    const radios = dialog.getByRole('radiogroup', { name: /^Type/ }).getByRole('radio')
+    if ((await radios.count()) > 1) {
+      await casual.focus()
+      await page.keyboard.press('ArrowRight')
+      await expect(casual).not.toBeChecked()
+      await page.keyboard.press('ArrowLeft')
+      await expect(casual).toBeChecked()
+    }
 
     // Server-derived, from HRMS's own get_number_of_leave_days -- the browser
     // never counts days itself (P2-U5 scenario 2).
@@ -178,6 +187,60 @@ test.describe('employee', () => {
     await dialog.getByText('Half day', { exact: false }).first().click()
     await expect(dialog.getByLabel('To')).toBeDisabled()
     await expect(dialog.getByLabel('Half-day date')).toHaveCount(0)
+  })
+
+  // ── Send is always reachable: it names what is missing ────────────────
+  test('Send with no leave type focuses the type group and links its message', async ({ page }) => {
+    let sent = 0
+    await page.route('**/api/method/helixhr.api.get_leave_form_context*', async (route) => {
+      const response = await route.fetch()
+      const body = await response.json()
+      body.message.types = []
+      await route.fulfill({ response, json: body })
+    })
+    await page.route('**/api/method/helixhr.api.apply_for_leave', async (route) => {
+      sent += 1
+      await route.abort()
+    })
+    await page.goto('/helixhr/leave')
+    await page.getByRole('button', { name: 'Ask for leave' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText('You have no leave types allocated yet.')).toBeVisible()
+
+    await dialog.getByRole('button', { name: /^Send/ }).click()
+
+    const group = dialog.getByRole('radiogroup', { name: /^Type/ })
+    await expect(group).toBeFocused()
+    await expect(group).toHaveAttribute('aria-required', 'true')
+    await expect(group).toHaveAttribute('aria-invalid', 'true')
+    const message = dialog.getByText('Choose a leave type.')
+    await expect(message).toBeVisible()
+    await expect(group).toHaveAttribute('aria-describedby', (await message.getAttribute('id'))!)
+    expect(sent).toBe(0)
+  })
+
+  test('mid-submit Send keeps focus, says it is sending, and a second press sends nothing', async ({
+    page,
+  }) => {
+    let sent = 0
+    await page.route('**/api/method/helixhr.api.apply_for_leave', async (route) => {
+      sent += 1
+      await new Promise((resolve) => setTimeout(resolve, 600))
+      await route.fulfill({ json: { message: { name: 'stub' } } })
+    })
+    await page.goto('/helixhr/leave')
+    await page.getByRole('button', { name: 'Ask for leave' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('button', { name: 'Send to Manager' })).toBeVisible()
+
+    await dialog.getByRole('button', { name: 'Send to Manager' }).click()
+    const busy = dialog.getByRole('button', { name: 'Sending…' })
+    await expect(busy).toHaveAttribute('aria-busy', 'true')
+    await expect(busy).toHaveAttribute('aria-disabled', 'true')
+    await expect(busy).toBeFocused()
+    await busy.click({ force: true })
+    await expect(dialog).toBeHidden()
+    expect(sent).toBe(1)
   })
 
   // ── U1: the preview gates Send on a pending overdraw ──────────────────
@@ -208,7 +271,7 @@ test.describe('employee', () => {
     await page.goto('/helixhr/leave')
     await page.getByRole('button', { name: 'Ask for leave' }).click()
     const dialog = page.getByRole('dialog')
-    await dialog.getByRole('button', { name: /^Casual/ }).click()
+    await dialog.locator('label').filter({ hasText: /^Casual/ }).click()
 
     await expect(dialog.locator('[data-testid="leave-blocked-reason"]')).toHaveText(reason)
     await expect(dialog.getByRole('button', { name: /^Send/ })).toBeDisabled()
@@ -243,10 +306,7 @@ test.describe('employee', () => {
       // values already in it.
       await detail.getByRole('button', { name: 'Edit and resend' }).click()
       await expect(page.getByRole('dialog')).toBeVisible()
-      await expect(page.getByRole('dialog').getByRole('button', { name: /^Casual/ })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      )
+      await expect(page.getByRole('dialog').getByRole('radio', { name: /^Casual/ })).toBeChecked()
     } finally {
       await removeLeave(api, name)
       await employeeApi.dispose()
@@ -350,10 +410,7 @@ test.describe('employee', () => {
 
       await row.getByRole('button', { name: 'Apply again' }).click()
       const dialog = page.getByRole('dialog')
-      await expect(dialog.getByRole('button', { name: /^Casual/ })).toHaveAttribute(
-        'aria-pressed',
-        'true',
-      )
+      await expect(dialog.getByRole('radio', { name: /^Casual/ })).toBeChecked()
       await expect(dialog.getByRole('textbox', { name: 'From (required)' })).toHaveValue(date)
       await expect(dialog.getByLabel('To')).toHaveValue(date)
       // Not the reason: the employee writes the case afresh.
@@ -448,5 +505,123 @@ test.describe('employee', () => {
       await employeeApi.dispose()
       await api.dispose()
     }
+  })
+})
+
+// The ask sheet is a form: a stray tap, Escape or Back must not throw away what
+// was typed. Nothing here sends a request, so it also runs on the phone
+// project.
+test.describe('the ask sheet keeps what was typed', () => {
+  test.beforeEach(async ({}, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('employee'), 'employee-only scenarios')
+  })
+
+  const REASON = 'Family wedding, back on the Monday.'
+
+  // A real history entry to go Back to: the push has to wait for the router's
+  // first navigation, or it replaces that entry instead.
+  async function pushRoute(page: Page, path: string) {
+    await page.evaluate((to) => {
+      const router = document.getElementById('app')!.__vue_app__.config.globalProperties.$router
+      return router.isReady().then(() => router.push(to))
+    }, path)
+  }
+
+  async function openAsk(page: Page) {
+    await page.goto('/helixhr/leave')
+    await page.getByRole('button', { name: 'Ask for leave' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    return dialog
+  }
+
+  test('a tap on the backdrop leaves the sheet open with the text intact', async ({ page }) => {
+    const dialog = await openAsk(page)
+    await dialog.getByLabel('Reason (optional)').fill(REASON)
+    await page.mouse.click(5, 5)
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByLabel('Reason (optional)')).toHaveValue(REASON)
+  })
+
+  test('Escape on a dirty form asks; Keep returns to the field, Discard closes', async ({ page }) => {
+    const dialog = await openAsk(page)
+    const reason = dialog.getByLabel('Reason (optional)')
+    await reason.fill(REASON)
+    await page.keyboard.press('Escape')
+
+    const prompt = dialog.getByTestId('sheet-discard-prompt')
+    await expect(prompt).toBeVisible()
+    await expect(prompt.getByRole('button', { name: 'Keep editing' })).toBeFocused()
+    // Another Escape while it shows is Keep, never Discard.
+    await page.keyboard.press('Escape')
+    await expect(prompt).toHaveCount(0)
+    await expect(dialog).toBeVisible()
+    await expect(reason).toBeFocused()
+    await expect(reason).toHaveValue(REASON)
+
+    await page.keyboard.press('Escape')
+    await expect(prompt).toBeVisible()
+    await prompt.getByRole('button', { name: 'Keep editing' }).click()
+    await expect(reason).toBeFocused()
+    await expect(reason).toHaveValue(REASON)
+
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await prompt.getByRole('button', { name: 'Discard' }).click()
+    await expect(dialog).toHaveCount(0)
+  })
+
+  test('Escape on a clean form closes it without asking', async ({ page }) => {
+    const dialog = await openAsk(page)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  })
+
+  test('one real Escape on a dirty sheet shows exactly one prompt, and it stays', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'employee', 'Chromium desktop: the CloseWatcher also sees this key')
+    const dialog = await openAsk(page)
+    await dialog.getByLabel('Reason (optional)').fill(REASON)
+    await page.keyboard.press('Escape')
+    const prompt = dialog.getByTestId('sheet-discard-prompt')
+    await expect(prompt).toBeVisible()
+    await page.waitForTimeout(400)
+    await expect(prompt).toHaveCount(1)
+    await expect(prompt).toBeVisible()
+    await expect(dialog.getByLabel('Reason (optional)')).toHaveValue(REASON)
+  })
+
+  test('Back asks, and asks again after Keep, with the text intact', async ({ page }) => {
+    await page.goto('/helixhr/')
+    await pushRoute(page, '/leave')
+    await page.getByRole('button', { name: 'Ask for leave' }).click()
+    const dialog = page.getByRole('dialog')
+    const reason = dialog.getByLabel('Reason (optional)')
+    await reason.fill(REASON)
+    const prompt = dialog.getByTestId('sheet-discard-prompt')
+
+    for (let round = 0; round < 2; round++) {
+      await page.goBack()
+      await expect(prompt).toBeVisible()
+      await expect(page).toHaveURL(/\/helixhr\/leave$/)
+      await prompt.getByRole('button', { name: 'Keep editing' }).click()
+      await expect(prompt).toHaveCount(0)
+      await expect(reason).toHaveValue(REASON)
+    }
+    // A second Back while the prompt shows is Keep as well.
+    await page.goBack()
+    await expect(prompt).toBeVisible()
+    await page.goBack()
+    await expect(prompt).toHaveCount(0)
+    await expect(dialog).toBeVisible()
+  })
+
+  test('Back closes a clean sheet and the page stays put', async ({ page }) => {
+    await page.goto('/helixhr/')
+    await pushRoute(page, '/leave')
+    await page.getByRole('button', { name: 'Ask for leave' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toBeVisible()
+    await page.goBack()
+    await expect(dialog).toHaveCount(0)
+    await expect(page).toHaveURL(/\/helixhr\/leave$/)
   })
 })

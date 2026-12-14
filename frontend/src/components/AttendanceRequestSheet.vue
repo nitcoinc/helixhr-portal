@@ -4,10 +4,13 @@ import { createResource, Dialog, FormControl, Button } from 'frappe-ui'
 import AsyncState from '@/components/AsyncState.vue'
 import SegmentedChips from '@/components/SegmentedChips.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
+import SheetActions from '@/components/SheetActions.vue'
 import StepStrip from '@/components/StepStrip.vue'
 import { FALLBACK_ERROR, toPlainMessage } from '@/lib/errorMap'
+import { useFieldErrors } from '@/lib/fieldErrors'
 import { HOLIDAY_LIST_UNKNOWN } from '@/lib/holidays'
 import { formatDate, formatDateRange, today } from '@/lib/dates'
+import { useSheetClose } from '@/lib/useSheetClose'
 
 // P3-U6 step 2 / P3-R12, P3-R13, P3-R17. "Fix a day": the sheet that raises
 // an Attendance Request, and the sheet that shows one afterwards.
@@ -55,6 +58,15 @@ const halfDay = ref(false)
 const explanation = ref('')
 const error = ref('')
 const sending = ref(false)
+const formEl = ref(null)
+const { count, summary, errors, errorId, aria, ensure, reset: resetErrors, clearOnChange, focusFirst } =
+  useFieldErrors('attendance-request')
+clearOnChange('from_date', fromDate)
+clearOnChange('to_date', toDate)
+
+// The explanation is the only free text, and the only thing a stray close
+// would lose; the ask form's defaults are cheap to pick again.
+const sheet = useSheetClose({ open, dirty: () => !props.name && explanation.value.trim() !== '' })
 
 const reasonChoices = computed(() => (props.reasons.length ? props.reasons : ['Work From Home', 'On Duty']))
 const reasonOptions = computed(() => reasonChoices.value.map((value) => ({ value, label: value })))
@@ -67,6 +79,7 @@ function reset() {
   halfDay.value = false
   explanation.value = ''
   error.value = ''
+  resetErrors()
 }
 
 // A half day is one day, and the To field follows From. The server derives
@@ -151,15 +164,10 @@ const unknownDays = computed(() => !!preview.data && !preview.data.known)
 
 const missingApprover = computed(() => !props.approverName)
 
-const canSend = computed(
-  () =>
-    !props.name &&
-    !!reason.value &&
-    !!fromDate.value &&
-    !missingApprover.value &&
-    !!preview.data?.can_send &&
-    !sending.value,
-)
+// Missing dates are named on Send (`submit`). What stays a blocker is the
+// server's own answer: no approver, or a preview that says this cannot be
+// sent. Send then says so with `aria-disabled` and stays in the tab order.
+const blocked = computed(() => missingApprover.value || !preview.data?.can_send)
 
 const sendLabel = computed(() =>
   props.approverName ? `Send to ${props.approverName.split(/\s+/)[0]}` : 'Send',
@@ -179,8 +187,16 @@ const send = createResource({ url: 'helixhr.api.send_my_attendance_request', met
  * Requests column with a Send action, rather than vanishing along with the
  * explanation the employee just typed.
  */
-function submit() {
-  if (!canSend.value) return
+async function submit() {
+  if (props.name || sending.value) return
+  resetErrors()
+  ensure('from_date', fromDate.value, 'Choose the first day.')
+  ensure('to_date', toDate.value, 'Choose the last day.')
+  if (count.value) {
+    await focusFirst(formEl)
+    return
+  }
+  if (blocked.value) return
   return run(async () => {
     const draft = await create.submit({
       from_date: fromDate.value,
@@ -266,8 +282,10 @@ const decisionLabel = computed(() => (isRejected.value ? 'Rejected' : 'Sent back
 
 <template>
   <Dialog
-    v-model="open"
+    :model-value="open"
     :options="{ title, size: 'sm' }"
+    disable-outside-click-to-close
+    @update:model-value="sheet.onUpdate"
   >
     <template #body-content>
       <!-- ------------------------------------------------ one request --- -->
@@ -415,9 +433,18 @@ const decisionLabel = computed(() => (isRejected.value ? 'Rejected' : 'Sent back
       <!-- ------------------------------------------------------ the ask --- -->
       <form
         v-else
+        ref="formEl"
         class="space-y-4"
+        novalidate
         @submit.prevent="submit"
       >
+        <p
+          v-if="summary"
+          class="surface-alert p-3 text-sm"
+          role="alert"
+        >
+          {{ summary }}
+        </p>
         <fieldset>
           <legend class="label mb-2">
             What happened
@@ -430,19 +457,39 @@ const decisionLabel = computed(() => (isRejected.value ? 'Rejected' : 'Sent back
         </fieldset>
 
         <div class="grid grid-cols-2 gap-3">
-          <FormControl
-            v-model="fromDate"
-            type="date"
-            label="From"
-            required
-          />
-          <FormControl
-            v-model="toDate"
-            type="date"
-            label="To"
-            :disabled="halfDay"
-            required
-          />
+          <div>
+            <FormControl
+              v-model="fromDate"
+              type="date"
+              label="From"
+              required
+              v-bind="aria('from_date')"
+            />
+            <p
+              v-if="errors.from_date"
+              :id="errorId('from_date')"
+              class="mt-1 text-sm text-ink-red-4"
+            >
+              {{ errors.from_date }}
+            </p>
+          </div>
+          <div>
+            <FormControl
+              v-model="toDate"
+              type="date"
+              label="To"
+              :disabled="halfDay"
+              required
+              v-bind="aria('to_date')"
+            />
+            <p
+              v-if="errors.to_date"
+              :id="errorId('to_date')"
+              class="mt-1 text-sm text-ink-red-4"
+            >
+              {{ errors.to_date }}
+            </p>
+          </div>
         </div>
 
         <label class="flex min-h-11 items-center gap-2 text-sm text-ink-gray-7">
@@ -550,26 +597,29 @@ const decisionLabel = computed(() => (isRejected.value ? 'Rejected' : 'Sent back
           {{ error }}
         </p>
 
-        <div
-          class="sticky bottom-0 -mx-1 flex items-center gap-2 border-t border-outline-gray-1 bg-surface-white px-1 py-3"
+        <SheetActions
+          class="sticky bottom-0 -mx-1 border-t border-outline-gray-1 bg-surface-white px-1 py-3"
+          :confirming="sheet.confirming.value"
+          @keep="sheet.keep"
+          @discard="sheet.discard"
         >
           <Button
             variant="solid"
             theme="blue"
             type="submit"
-            :loading="sending"
-            :disabled="!canSend"
+            :aria-disabled="sending || blocked ? 'true' : undefined"
+            :aria-busy="sending ? 'true' : undefined"
           >
-            {{ sendLabel }}
+            {{ sending ? 'Sending…' : sendLabel }}
           </Button>
           <Button
             variant="subtle"
             type="button"
-            @click="open = false"
+            @click="sheet.requestClose"
           >
             Cancel
           </Button>
-        </div>
+        </SheetActions>
       </form>
     </template>
   </Dialog>

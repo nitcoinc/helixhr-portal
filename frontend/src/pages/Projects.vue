@@ -11,6 +11,7 @@ import SearchField from '@/components/SearchField.vue'
 import SegmentedChips from '@/components/SegmentedChips.vue'
 import TabBar from '@/components/TabBar.vue'
 import { formatDate } from '@/lib/dates'
+import { useFieldErrors } from '@/lib/fieldErrors'
 import { fieldOptions } from '@/lib/lists'
 import {
   NO_FILTERS,
@@ -24,7 +25,9 @@ import {
   showCompanyFilter,
   sortProjects,
 } from '@/lib/projects'
+import { ariaSortValue, sortArrow, sortMessage } from '@/lib/sortAria'
 import { useIsDesktop } from '@/lib/useIsDesktop'
+import { useSheetClose } from '@/lib/useSheetClose'
 
 // P7-U5 / P7-R1-R3. Administer the projects a caller can reach, per
 // `resolve_project_scope` -- a HelixHR Delivery Manager sees exactly the
@@ -93,6 +96,7 @@ const BILLABLE_OPTIONS = [
 ]
 
 const sort = ref({ key: 'name', order: 'asc' })
+const COLUMN_LABELS = { name: 'Name', status: 'Status', members: 'Members', tasks: 'Open tasks', end: 'End' }
 const SORT_LABELS = {
   name: 'Name',
   status: 'Status',
@@ -101,18 +105,16 @@ const SORT_LABELS = {
   end: 'Latest end date',
 }
 
-function ariaSort(key) {
-  if (sort.value.key !== key) return 'none'
-  return sort.value.order === 'desc' ? 'descending' : 'ascending'
-}
+const sortStatus = ref('')
 
-function sortArrow(key) {
-  return { ascending: '↑', descending: '↓' }[ariaSort(key)] || ''
+function ariaSort(key) {
+  return ariaSortValue(sort.value.key === key, sort.value.order)
 }
 
 function toggleSort(key) {
   const current = sort.value.key === key ? sort.value.order : null
   sort.value = { key, order: current ? (current === 'asc' ? 'desc' : 'asc') : PROJECT_SORTS[key].first }
+  sortStatus.value = sortMessage(COLUMN_LABELS[key], sort.value.order)
 }
 
 function pickSort(key) {
@@ -167,11 +169,15 @@ function openProject(project) {
 // --- creating a project ------------------------------------------------------
 
 const showCreateForm = ref(false)
+useSheetClose({ open: showCreateForm })
 const newProjectName = ref('')
 const newProjectBillable = ref(false)
 const newProjectPriority = ref('')
 const newProjectType = ref('')
 const createError = ref('')
+const createForm = ref(null)
+const { errors, errorId, aria, ensure, reset: resetErrors, clearOnChange, focusFirst } = useFieldErrors('project-create')
+clearOnChange('project_name', newProjectName)
 const createProject = createResource({ url: 'helixhr.api.create_project', method: 'POST' })
 
 // P8-U2: `search_projects`'s own response carries the create form's option
@@ -197,13 +203,15 @@ function startCreate() {
   newProjectPriority.value = ''
   newProjectType.value = ''
   createError.value = ''
+  resetErrors()
 }
 
 async function submitCreate() {
+  if (createProject.loading || !creatorCompany.value) return
   createError.value = ''
   const project_name = newProjectName.value.trim()
-  if (!project_name) {
-    createError.value = 'Give the project a name.'
+  if (!ensure('project_name', project_name, 'Give the project a name.')) {
+    await focusFirst(createForm)
     return
   }
   try {
@@ -421,10 +429,13 @@ watch(
       <Dialog
         v-model="showCreateForm"
         :options="{ title: 'New project', size: 'md' }"
+        disable-outside-click-to-close
       >
         <template #body-content>
           <form
+            ref="createForm"
             class="space-y-3"
+            novalidate
             data-testid="project-create-form"
             @submit.prevent="submitCreate"
           >
@@ -447,12 +458,23 @@ watch(
               Your account has no linked employee record, so a project can't be created from here.
               Use Desk instead.
             </p>
-            <FormControl
-              v-model="newProjectName"
-              type="text"
-              label="Project name"
-              maxlength="140"
-            />
+            <div>
+              <FormControl
+                v-model="newProjectName"
+                type="text"
+                label="Project name"
+                maxlength="140"
+                required
+                v-bind="aria('project_name')"
+              />
+              <p
+                v-if="errors.project_name"
+                :id="errorId('project_name')"
+                class="mt-1 text-sm text-ink-red-4"
+              >
+                {{ errors.project_name }}
+              </p>
+            </div>
             <div>
               <label
                 for="project-create-priority"
@@ -512,10 +534,10 @@ watch(
                 type="submit"
                 variant="solid"
                 theme="blue"
-                :disabled="!creatorCompany"
-                :loading="createProject.loading"
+                :aria-disabled="!creatorCompany || createProject.loading ? 'true' : undefined"
+                :aria-busy="createProject.loading ? 'true' : undefined"
               >
-                Create
+                {{ createProject.loading ? 'Creating…' : 'Create' }}
               </Button>
               <Button
                 type="button"
@@ -679,6 +701,13 @@ watch(
           </Button>
         </template>
 
+        <p
+          class="sr-only"
+          role="status"
+        >
+          {{ sortStatus }}
+        </p>
+
         <!-- Desktop: plain table markup with `aria-sort` headers, the
              People.vue / ReportTable pattern (KTD1). -->
         <div
@@ -702,13 +731,15 @@ watch(
                   <button
                     type="button"
                     class="inline-flex min-h-9 cursor-pointer items-center gap-1 uppercase"
+                    aria-description="Sortable"
                     @click="toggleSort('name')"
                   >
                     Name
                     <span
                       aria-hidden="true"
                       class="w-3"
-                    >{{ sortArrow('name') }}</span>
+                      :class="ariaSort('name') ? '' : 'text-ink-gray-5'"
+                    >{{ sortArrow(ariaSort('name')) }}</span>
                   </button>
                 </th>
                 <th
@@ -719,13 +750,15 @@ watch(
                   <button
                     type="button"
                     class="inline-flex min-h-9 cursor-pointer items-center gap-1 uppercase"
+                    aria-description="Sortable"
                     @click="toggleSort('status')"
                   >
                     Status
                     <span
                       aria-hidden="true"
                       class="w-3"
-                    >{{ sortArrow('status') }}</span>
+                      :class="ariaSort('status') ? '' : 'text-ink-gray-5'"
+                    >{{ sortArrow(ariaSort('status')) }}</span>
                   </button>
                 </th>
                 <th
@@ -743,13 +776,15 @@ watch(
                   <button
                     type="button"
                     class="inline-flex min-h-9 cursor-pointer items-center gap-1 uppercase"
+                    aria-description="Sortable"
                     @click="toggleSort('members')"
                   >
                     Members
                     <span
                       aria-hidden="true"
                       class="w-3"
-                    >{{ sortArrow('members') }}</span>
+                      :class="ariaSort('members') ? '' : 'text-ink-gray-5'"
+                    >{{ sortArrow(ariaSort('members')) }}</span>
                   </button>
                 </th>
                 <th
@@ -760,13 +795,15 @@ watch(
                   <button
                     type="button"
                     class="inline-flex min-h-9 cursor-pointer items-center gap-1 uppercase"
+                    aria-description="Sortable"
                     @click="toggleSort('tasks')"
                   >
                     Open tasks
                     <span
                       aria-hidden="true"
                       class="w-3"
-                    >{{ sortArrow('tasks') }}</span>
+                      :class="ariaSort('tasks') ? '' : 'text-ink-gray-5'"
+                    >{{ sortArrow(ariaSort('tasks')) }}</span>
                   </button>
                 </th>
                 <th
@@ -789,13 +826,15 @@ watch(
                   <button
                     type="button"
                     class="inline-flex min-h-9 cursor-pointer items-center gap-1 uppercase"
+                    aria-description="Sortable"
                     @click="toggleSort('end')"
                   >
                     End
                     <span
                       aria-hidden="true"
                       class="w-3"
-                    >{{ sortArrow('end') }}</span>
+                      :class="ariaSort('end') ? '' : 'text-ink-gray-5'"
+                    >{{ sortArrow(ariaSort('end')) }}</span>
                   </button>
                 </th>
               </tr>

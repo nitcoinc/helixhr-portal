@@ -8,6 +8,7 @@ import AsyncState from '@/components/AsyncState.vue'
 import CelebrationEditor from '@/components/templates/CelebrationEditor.vue'
 import EmailThemeEditor from '@/components/templates/EmailThemeEditor.vue'
 import { useIsDesktop } from '@/lib/useIsDesktop'
+import { repeatSafe } from '@/lib/repeatSafe'
 
 // Plan 2026-10-02-001 U10 (R15, R18): every email the portal sends, in three
 // groups -- the shared theme, the message templates, and celebrations &
@@ -47,6 +48,10 @@ const selected = computed(() => events.value.find((e) => e.key === selectedKey.v
 const draft = reactive({ subject: '', body: '', is_enabled: true, include_logo: true })
 const errors = reactive({ subject: '', body: '', general: '' })
 const status = ref('')
+const repeatSafeStatus = repeatSafe()
+function say(text) {
+  status.value = repeatSafeStatus(text)
+}
 const preview = reactive({ html: '', subject: '', error: '' })
 
 const dirty = computed(() => {
@@ -128,6 +133,7 @@ function payload() {
 }
 
 async function save() {
+  if (saveResource.loading) return
   clearMessages()
   const key = selectedKey.value
   const event = selected.value
@@ -146,7 +152,7 @@ async function save() {
     await saveResource.submit(params)
     await setup.reload()
     open(key)
-    status.value = 'Saved.'
+    say('Saved.')
   } catch (error) {
     showRefusal(error)
   }
@@ -161,7 +167,7 @@ async function reset() {
     confirmReset.value = false
     await setup.reload()
     open(key)
-    status.value = 'Back to the default wording.'
+    say('Back to the default wording.')
   } catch (error) {
     confirmReset.value = false
     errors.general = messageOf(error, 'Could not reset that. Please try again.')
@@ -188,12 +194,13 @@ async function sendTest() {
   clearMessages()
   try {
     const result = await testResource.submit(payload())
-    status.value = `Test sent to ${result.sent_to}.`
+    say(`Test sent to ${result.sent_to}.`)
   } catch (error) {
-    status.value =
+    say(
       error?.exc_type === 'RateLimitExceededError'
         ? 'Too many test emails. Wait a few minutes and try again.'
-        : `Test not sent: ${messageOf(error, 'something went wrong.')}`
+        : `Test not sent: ${messageOf(error, 'something went wrong.')}`,
+    )
   }
 }
 
@@ -240,9 +247,10 @@ const examples = computed(() => {
 async function copy(text) {
   try {
     await navigator.clipboard.writeText(text)
-    status.value = 'Example copied.'
+    say('Example copied.')
   } catch {
-    insert(text)
+    // Not spliced into the draft: nobody asked to edit it.
+    say("Couldn't copy. Select the example and copy it yourself.")
   }
 }
 
@@ -336,326 +344,335 @@ watch(
       :tabs="TEMPLATE_GROUPS"
       :model-value="activeGroup"
       label="Template groups"
+      panel-id="template-groups"
       data-testid="email-template-groups"
       @update:model-value="chooseGroup"
     />
 
-    <EmailThemeEditor v-if="activeGroup === 'theme'" />
+    <div
+      role="tabpanel"
+      :aria-labelledby="`template-groups-tab-${activeGroup}`"
+    >
+      <EmailThemeEditor v-if="activeGroup === 'theme'" />
 
-    <CelebrationEditor
-      v-else-if="activeGroup === 'celebrations' && celebrationCompany"
-      :key="celebrationCompany"
-      :company="celebrationCompany"
-    />
+      <CelebrationEditor
+        v-else-if="activeGroup === 'celebrations' && celebrationCompany"
+        :key="celebrationCompany"
+        :company="celebrationCompany"
+      />
 
-    <template v-else-if="activeGroup === 'messages'">
-      <AsyncState
-        section="email-templates"
-        :resource="setup"
-        :empty="!events.length"
-        empty-title="No emails to edit yet"
-        empty-body="The portal has no email events registered."
-        skeleton="block"
-        skeleton-height="h-96"
-      >
-        <div class="grid gap-5 lg:grid-cols-[16rem_minmax(0,1fr)_minmax(0,1fr)]">
-          <nav
-            v-if="showList"
-            aria-label="Emails"
-            class="space-y-4"
-            data-testid="email-template-list"
-          >
-            <div
-              v-for="group in groups"
-              :key="group.audience"
+      <template v-else-if="activeGroup === 'messages'">
+        <AsyncState
+          section="email-templates"
+          :resource="setup"
+          :empty="!events.length"
+          empty-title="No emails to edit yet"
+          empty-body="The portal has no email events registered."
+          skeleton="block"
+          skeleton-height="h-96"
+        >
+          <div class="grid gap-5 lg:grid-cols-[16rem_minmax(0,1fr)_minmax(0,1fr)]">
+            <nav
+              v-if="showList"
+              aria-label="Emails"
+              class="space-y-4"
+              data-testid="email-template-list"
             >
-              <h2 class="label mb-2">
-                {{ audienceLabel(group.audience) }}
-              </h2>
-              <ul class="space-y-1">
-                <li
-                  v-for="event in group.items"
-                  :key="event.key"
-                >
-                  <button
-                    type="button"
-                    class="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-gray-2"
-                    :class="selectedKey === event.key ? 'bg-surface-gray-2 font-medium text-ink-gray-9' : 'text-ink-gray-7'"
-                    :aria-current="selectedKey === event.key ? 'true' : undefined"
-                    :data-testid="`email-template-${event.key}`"
-                    @click="choose(event.key)"
-                  >
-                    <span class="min-w-0 truncate">{{ event.label }}</span>
-                    <span
-                      v-if="BADGE[event.state]"
-                      class="inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium"
-                      :class="BADGE[event.state]"
-                      data-testid="email-template-state"
-                    >{{ event.state }}</span>
-                  </button>
-                </li>
-              </ul>
-            </div>
-          </nav>
-
-          <section
-            v-if="showEditor"
-            class="space-y-4"
-            aria-labelledby="email-template-editor-title"
-            data-testid="email-template-editor"
-          >
-            <button
-              v-if="!isDesktop"
-              type="button"
-              class="min-h-11 text-sm font-medium text-ink-gray-7 hover:text-ink-gray-9"
-              @click="back"
-            >
-              ← All emails
-            </button>
-            <div>
-              <h2
-                id="email-template-editor-title"
-                class="type-section"
-              >
-                {{ selected.label }}
-              </h2>
-              <p class="text-sm text-ink-gray-6">
-                {{ audienceLabel(selected.audience) }} · {{ selected.state }}
-              </p>
-            </div>
-
-            <!-- Plan 2026-10-05-001 U13: the saved template failed on real data
-               after its last save, so recipients got the default wording. -->
-            <p
-              v-if="selected.last_fallback"
-              class="surface-alert p-3 text-sm"
-              role="alert"
-              data-testid="email-template-fallback"
-            >
-              This template failed when it was last sent
-              ({{ selected.last_fallback.at }}), so the default wording went out instead.
-              Error: {{ selected.last_fallback.message }}
-            </p>
-
-            <p
-              v-if="selected.locked"
-              class="surface-inset p-3 text-sm text-ink-gray-7"
-            >
-              Security notice: always sent, and its subject and main sentence are fixed.
-              The body below is an optional extra paragraph.
-            </p>
-
-            <div>
-              <label
-                for="email-template-subject"
-                class="mb-1 block text-sm font-medium text-ink-gray-8"
-              >Subject</label>
-              <input
-                id="email-template-subject"
-                ref="subjectInput"
-                v-model="draft.subject"
-                type="text"
-                class="w-full rounded-md border border-outline-gray-2 bg-surface-white px-2.5 py-1.5 text-sm text-ink-gray-8 focus:border-outline-gray-4 disabled:bg-surface-gray-1"
-                :disabled="selected.locked"
-                :maxlength="setup.data?.subject_max"
-                :aria-invalid="errors.subject ? 'true' : undefined"
-                :aria-describedby="errors.subject ? 'email-template-subject-error' : undefined"
-                @focus="lastField = 'subject'"
-              >
-              <p
-                v-if="errors.subject"
-                id="email-template-subject-error"
-                class="mt-1 text-sm text-ink-red-4"
-                role="alert"
-              >
-                {{ errors.subject }}
-              </p>
-            </div>
-
-            <div>
-              <label
-                for="email-template-body"
-                class="mb-1 block text-sm font-medium text-ink-gray-8"
-              >Body</label>
-              <textarea
-                id="email-template-body"
-                ref="bodyInput"
-                v-model="draft.body"
-                rows="10"
-                class="w-full rounded-md border border-outline-gray-2 bg-surface-white px-2.5 py-1.5 font-mono text-sm text-ink-gray-8 focus:border-outline-gray-4"
-                :aria-invalid="errors.body ? 'true' : undefined"
-                :aria-describedby="errors.body ? 'email-template-body-error' : undefined"
-                @focus="lastField = 'body'"
-              />
-              <p
-                v-if="errors.body"
-                id="email-template-body-error"
-                class="mt-1 text-sm text-ink-red-4"
-                role="alert"
-              >
-                {{ errors.body }}
-              </p>
-            </div>
-
-            <label
-              v-if="!selected.locked"
-              class="flex min-h-11 items-center gap-2 text-sm text-ink-gray-8"
-            >
-              <input
-                v-model="draft.is_enabled"
-                type="checkbox"
-                class="size-4"
-                data-testid="email-template-enabled"
-              >
-              Send this email (unticked switches it off)
-            </label>
-            <label class="flex min-h-11 items-center gap-2 text-sm text-ink-gray-8">
-              <input
-                v-model="draft.include_logo"
-                type="checkbox"
-                class="size-4"
-                data-testid="email-template-include-logo"
-              >
-              Include company logo
-              <span class="text-ink-gray-6">(off shows the company name instead)</span>
-            </label>
-
-            <p
-              v-if="errors.general"
-              class="surface-alert p-3 text-sm"
-              role="alert"
-            >
-              {{ errors.general }}
-            </p>
-            <p
-              class="text-sm text-ink-gray-7"
-              role="status"
-              data-testid="email-template-status"
-            >
-              {{ status }}
-            </p>
-
-            <div class="flex flex-wrap items-center gap-2">
-              <Button
-                variant="solid"
-                :loading="saveResource.loading"
-                @click="save"
-              >
-                Save
-              </Button>
-              <Button
-                variant="subtle"
-                :loading="testResource.loading"
-                @click="sendTest"
-              >
-                Send test to me
-              </Button>
-              <Button
-                v-if="selected.state !== 'Default'"
-                variant="ghost"
-                @click="confirmReset = true"
-              >
-                Reset to default
-              </Button>
-            </div>
-
-            <div class="space-y-2">
-              <h3 class="label">
-                Variables
-              </h3>
-              <p class="text-sm text-ink-gray-6">
-                Click a variable to insert it where the cursor is. Only these names work here.
-              </p>
-              <ul class="space-y-1">
-                <li
-                  v-for="variable in selected.variables"
-                  :key="variable.name"
-                  class="flex flex-wrap items-baseline gap-x-2 text-sm"
-                >
-                  <button
-                    type="button"
-                    class="min-h-8 rounded bg-surface-gray-2 px-1.5 font-mono text-xs text-ink-gray-9 hover:bg-surface-gray-3"
-                    :aria-label="`Insert ${variable.name}`"
-                    @mousedown.prevent
-                    @click="insert(`{{ ${variable.name} }}`)"
-                    v-text="`{{ ${variable.name} }}`"
-                  />
-                  <span class="text-ink-gray-7">{{ variable.description }}</span>
-                  <span class="text-ink-gray-5">e.g. {{ sampleText(variable.sample) }}</span>
-                </li>
-              </ul>
-              <h3 class="label pt-2">
-                Examples
-              </h3>
-              <ul class="space-y-1">
-                <li
-                  v-for="example in examples"
-                  :key="example"
-                  class="flex items-start gap-2"
-                >
-                  <code class="surface-inset min-w-0 flex-1 break-all p-2 text-xs">{{ example }}</code>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    :aria-label="`Copy example ${example}`"
-                    @click="copy(example)"
-                  >
-                    Copy
-                  </Button>
-                </li>
-              </ul>
-            </div>
-          </section>
-
-          <section
-            v-if="showEditor"
-            class="space-y-2"
-            aria-label="Preview"
-            data-testid="email-template-preview"
-          >
-            <div class="flex items-center justify-between gap-2">
-              <h2 class="label">
-                Preview, with sample data
-              </h2>
-              <Button
-                variant="ghost"
-                size="sm"
-                :loading="previewResource.loading"
-                @click="refreshPreview"
-              >
-                Update preview
-              </Button>
-            </div>
-            <p
-              v-if="preview.error"
-              class="surface-alert p-3 text-sm"
-              role="alert"
-            >
-              Preview failed: {{ preview.error }}
-            </p>
-            <template v-else>
-              <p class="text-sm font-medium text-ink-gray-8">
-                {{ preview.subject }}
-              </p>
-              <!-- KTD11: srcdoc + an empty sandbox, never v-html -- a template
-                 cannot script the portal origin. -->
-              <iframe
-                v-if="preview.html"
-                :title="`Preview of ${selected.label}`"
-                sandbox=""
-                :srcdoc="preview.html"
-                class="h-[32rem] w-full rounded-lg border border-outline-gray-1 bg-white"
-              />
               <div
-                v-else
-                class="h-[32rem] animate-pulse rounded-lg bg-surface-gray-2"
-                aria-hidden="true"
-              />
-            </template>
-          </section>
-        </div>
-      </AsyncState>
-    </template>
+                v-for="group in groups"
+                :key="group.audience"
+              >
+                <h2 class="label mb-2">
+                  {{ audienceLabel(group.audience) }}
+                </h2>
+                <ul class="space-y-1">
+                  <li
+                    v-for="event in group.items"
+                    :key="event.key"
+                  >
+                    <button
+                      type="button"
+                      class="flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-gray-2"
+                      :class="selectedKey === event.key ? 'bg-surface-gray-2 font-medium text-ink-gray-9' : 'text-ink-gray-7'"
+                      :aria-current="selectedKey === event.key ? 'true' : undefined"
+                      :data-testid="`email-template-${event.key}`"
+                      @click="choose(event.key)"
+                    >
+                      <span class="min-w-0 truncate">{{ event.label }}</span>
+                      <span
+                        v-if="BADGE[event.state]"
+                        class="inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-medium"
+                        :class="BADGE[event.state]"
+                        data-testid="email-template-state"
+                      >{{ event.state }}</span>
+                    </button>
+                  </li>
+                </ul>
+              </div>
+            </nav>
+
+            <form
+              v-if="showEditor"
+              class="space-y-4"
+              novalidate
+              aria-labelledby="email-template-editor-title"
+              data-testid="email-template-editor"
+              @submit.prevent="save"
+            >
+              <button
+                v-if="!isDesktop"
+                type="button"
+                class="min-h-11 text-sm font-medium text-ink-gray-7 hover:text-ink-gray-9"
+                @click="back"
+              >
+                ← All emails
+              </button>
+              <div>
+                <h2
+                  id="email-template-editor-title"
+                  class="type-section"
+                >
+                  {{ selected.label }}
+                </h2>
+                <p class="text-sm text-ink-gray-6">
+                  {{ audienceLabel(selected.audience) }} · {{ selected.state }}
+                </p>
+              </div>
+
+              <!-- Plan 2026-10-05-001 U13: the saved template failed on real data
+               after its last save, so recipients got the default wording. -->
+              <p
+                v-if="selected.last_fallback"
+                class="surface-alert p-3 text-sm"
+                role="alert"
+                data-testid="email-template-fallback"
+              >
+                This template failed when it was last sent
+                ({{ selected.last_fallback.at }}), so the default wording went out instead.
+                Error: {{ selected.last_fallback.message }}
+              </p>
+
+              <p
+                v-if="selected.locked"
+                class="surface-inset p-3 text-sm text-ink-gray-7"
+              >
+                Security notice: always sent, and its subject and main sentence are fixed.
+                The body below is an optional extra paragraph.
+              </p>
+
+              <div>
+                <label
+                  for="email-template-subject"
+                  class="mb-1 block text-sm font-medium text-ink-gray-8"
+                >Subject</label>
+                <input
+                  id="email-template-subject"
+                  ref="subjectInput"
+                  v-model="draft.subject"
+                  type="text"
+                  class="w-full rounded-md border border-outline-gray-2 bg-surface-white px-2.5 py-1.5 text-sm text-ink-gray-8 focus:border-outline-gray-4 disabled:bg-surface-gray-1"
+                  :disabled="selected.locked"
+                  :maxlength="setup.data?.subject_max"
+                  :aria-invalid="errors.subject ? 'true' : undefined"
+                  :aria-describedby="errors.subject ? 'email-template-subject-error' : undefined"
+                  @focus="lastField = 'subject'"
+                >
+                <p
+                  v-if="errors.subject"
+                  id="email-template-subject-error"
+                  class="mt-1 text-sm text-ink-red-4"
+                  role="alert"
+                >
+                  {{ errors.subject }}
+                </p>
+              </div>
+
+              <div>
+                <label
+                  for="email-template-body"
+                  class="mb-1 block text-sm font-medium text-ink-gray-8"
+                >Body</label>
+                <textarea
+                  id="email-template-body"
+                  ref="bodyInput"
+                  v-model="draft.body"
+                  rows="10"
+                  class="w-full rounded-md border border-outline-gray-2 bg-surface-white px-2.5 py-1.5 font-mono text-sm text-ink-gray-8 focus:border-outline-gray-4"
+                  :aria-invalid="errors.body ? 'true' : undefined"
+                  :aria-describedby="errors.body ? 'email-template-body-error' : undefined"
+                  @focus="lastField = 'body'"
+                />
+                <p
+                  v-if="errors.body"
+                  id="email-template-body-error"
+                  class="mt-1 text-sm text-ink-red-4"
+                  role="alert"
+                >
+                  {{ errors.body }}
+                </p>
+              </div>
+
+              <label
+                v-if="!selected.locked"
+                class="flex min-h-11 items-center gap-2 text-sm text-ink-gray-8"
+              >
+                <input
+                  v-model="draft.is_enabled"
+                  type="checkbox"
+                  class="size-4"
+                  data-testid="email-template-enabled"
+                >
+                Send this email (unticked switches it off)
+              </label>
+              <label class="flex min-h-11 items-center gap-2 text-sm text-ink-gray-8">
+                <input
+                  v-model="draft.include_logo"
+                  type="checkbox"
+                  class="size-4"
+                  data-testid="email-template-include-logo"
+                >
+                Include company logo
+                <span class="text-ink-gray-6">(off shows the company name instead)</span>
+              </label>
+
+              <p
+                v-if="errors.general"
+                class="surface-alert p-3 text-sm"
+                role="alert"
+              >
+                {{ errors.general }}
+              </p>
+              <p
+                class="text-sm text-ink-gray-7"
+                role="status"
+                data-testid="email-template-status"
+              >
+                {{ status }}
+              </p>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="solid"
+                  type="submit"
+                  :aria-disabled="saveResource.loading ? 'true' : undefined"
+                  :aria-busy="saveResource.loading ? 'true' : undefined"
+                >
+                  {{ saveResource.loading ? 'Saving…' : 'Save' }}
+                </Button>
+                <Button
+                  variant="subtle"
+                  :loading="testResource.loading"
+                  @click="sendTest"
+                >
+                  Send test to me
+                </Button>
+                <Button
+                  v-if="selected.state !== 'Default'"
+                  variant="ghost"
+                  @click="confirmReset = true"
+                >
+                  Reset to default
+                </Button>
+              </div>
+
+              <div class="space-y-2">
+                <h3 class="label">
+                  Variables
+                </h3>
+                <p class="text-sm text-ink-gray-6">
+                  Click a variable to insert it where the cursor is. Only these names work here.
+                </p>
+                <ul class="space-y-1">
+                  <li
+                    v-for="variable in selected.variables"
+                    :key="variable.name"
+                    class="flex flex-wrap items-baseline gap-x-2 text-sm"
+                  >
+                    <button
+                      type="button"
+                      class="min-h-8 rounded bg-surface-gray-2 px-1.5 font-mono text-xs text-ink-gray-9 hover:bg-surface-gray-3"
+                      :aria-label="`Insert ${variable.name}`"
+                      @mousedown.prevent
+                      @click="insert(`{{ ${variable.name} }}`)"
+                      v-text="`{{ ${variable.name} }}`"
+                    />
+                    <span class="text-ink-gray-7">{{ variable.description }}</span>
+                    <span class="text-ink-gray-5">e.g. {{ sampleText(variable.sample) }}</span>
+                  </li>
+                </ul>
+                <h3 class="label pt-2">
+                  Examples
+                </h3>
+                <ul class="space-y-1">
+                  <li
+                    v-for="example in examples"
+                    :key="example"
+                    class="flex items-start gap-2"
+                  >
+                    <code class="surface-inset min-w-0 flex-1 break-all p-2 text-xs">{{ example }}</code>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      :label="`Copy example ${example}`"
+                      @click="copy(example)"
+                    >
+                      Copy
+                    </Button>
+                  </li>
+                </ul>
+              </div>
+            </form>
+
+            <section
+              v-if="showEditor"
+              class="space-y-2"
+              aria-label="Preview"
+              data-testid="email-template-preview"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="label">
+                  Preview, with sample data
+                </h2>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  :loading="previewResource.loading"
+                  @click="refreshPreview"
+                >
+                  Update preview
+                </Button>
+              </div>
+              <p
+                v-if="preview.error"
+                class="surface-alert p-3 text-sm"
+                role="alert"
+              >
+                Preview failed: {{ preview.error }}
+              </p>
+              <template v-else>
+                <p class="text-sm font-medium text-ink-gray-8">
+                  {{ preview.subject }}
+                </p>
+                <!-- KTD11: srcdoc + an empty sandbox, never v-html -- a template
+                 cannot script the portal origin. -->
+                <iframe
+                  v-if="preview.html"
+                  :title="`Preview of ${selected.label}`"
+                  sandbox=""
+                  :srcdoc="preview.html"
+                  class="h-[32rem] w-full rounded-lg border border-outline-gray-1 bg-white"
+                />
+                <div
+                  v-else
+                  class="h-[32rem] animate-pulse rounded-lg bg-surface-gray-2"
+                  aria-hidden="true"
+                />
+              </template>
+            </section>
+          </div>
+        </AsyncState>
+      </template>
+    </div>
 
     <Dialog
       :model-value="confirmReset"

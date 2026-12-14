@@ -8,14 +8,18 @@ import AsyncState from '@/components/AsyncState.vue'
 import Icon from '@/components/Icon.vue'
 import SearchField from '@/components/SearchField.vue'
 import SegmentedChips from '@/components/SegmentedChips.vue'
+import SheetActions from '@/components/SheetActions.vue'
 import RelieveSheet from '@/components/people/RelieveSheet.vue'
 import { call } from '@/lib/api'
 import { formatDate, isDueBy } from '@/lib/dates'
 import { FALLBACK_ERROR, toPlainMessage } from '@/lib/errorMap'
 import { notify } from '@/lib/notify'
 import { employeeNumberAddsNothing, fieldOptions, filterByField, sortRows } from '@/lib/lists'
+import { serialReload } from '@/lib/serialReload'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
+import { ariaSortValue, sortArrow, sortMessage } from '@/lib/sortAria'
 import { useIsDesktop } from '@/lib/useIsDesktop'
+import { useSheetClose } from '@/lib/useSheetClose'
 import { session } from '@/lib/session'
 
 // P6-U5 / P6-R1, P6-R2, P6-R13. Find a person, then read them.
@@ -41,7 +45,7 @@ const router = useRouter()
 // the count line says only the first 200 are loaded and a search narrows it.
 const LIMIT = 200
 
-const query = ref('')
+// The field holds its own text; `search` is the term last asked for.
 const search = ref('')
 // Plan 2026-10-22-001 R16: Active only unless HR asks for people who have
 // left too, so a relieved person can still be opened.
@@ -54,9 +58,12 @@ const results = createResource({
     limit: LIMIT,
     status: includeLeft.value ? 'all' : undefined,
   }),
-  auto: true,
 })
-watch(includeLeft, () => results.reload())
+// Search and the include-left toggle can overlap; one fetch at a time keeps
+// the list matching the last question asked.
+const reloadResults = serialReload(() => results.reload())
+reloadResults()
+watch(includeLeft, () => reloadResults())
 
 // The server ignores a query under 2 characters (_PEOPLE_SEARCH_QUERY_MIN),
 // so a shorter one asks the same question as none, and an unchanged one is
@@ -65,9 +72,8 @@ const debounced = useDebouncedSearch((value) => {
   const next = value.trim().length >= 2 ? value.trim() : ''
   if (next === search.value) return
   search.value = next
-  results.reload()
+  return reloadResults()
 })
-watch(query, debounced.search)
 
 const rows = computed(() => results.data?.people || [])
 // MH-11: a refused caller gets AsyncState's refusal, not a search box that
@@ -95,19 +101,18 @@ watch(departmentOptions, (options) => {
 const FIRST_ORDER = { employee_name: 'asc', department: 'asc', date_of_joining: 'desc' }
 const sort = ref({ field: 'employee_name', order: 'asc' })
 
-function ariaSort(field) {
-  if (sort.value.field !== field) return 'none'
-  return sort.value.order === 'desc' ? 'descending' : 'ascending'
-}
+const SORT_LABELS = { employee_name: 'Name', department: 'Department', date_of_joining: 'Joined' }
+const sortStatus = ref('')
 
-function sortArrow(field) {
-  return { ascending: '↑', descending: '↓' }[ariaSort(field)] || ''
+function ariaSort(field) {
+  return ariaSortValue(sort.value.field === field, sort.value.order)
 }
 
 function toggleSort(field) {
   const current = sort.value.field === field ? sort.value.order : null
   const order = current ? (current === 'asc' ? 'desc' : 'asc') : FIRST_ORDER[field]
   sort.value = { field, order }
+  sortStatus.value = sortMessage(SORT_LABELS[field], order)
 }
 
 const shown = computed(() =>
@@ -247,6 +252,12 @@ const editDialogOpen = computed({
     if (!value) closeEdit()
   },
 })
+// Closing with a field changed asks first; the baseline is the record the
+// form was filled from.
+const editSheet = useSheetClose({
+  open: editDialogOpen,
+  dirty: () => (CARD_FIELDS[editingCard.value] || []).some((field) => form[field] !== (profile.value?.[field] || '')),
+})
 const editDialogTitle = computed(
   () =>
     ({
@@ -283,6 +294,7 @@ function closeEdit() {
 }
 
 async function submitEdit() {
+  if (savePerson.loading) return
   editError.value = ''
   const fields = CARD_FIELDS[editingCard.value] || []
   const payload = { employee: props.employee }
@@ -590,6 +602,7 @@ function applyLeaving() {
               <Button
                 v-if="canEdit"
                 variant="ghost"
+                label="Edit overview"
                 data-testid="person-edit-overview"
                 @click="openEdit('overview')"
               >
@@ -711,6 +724,7 @@ function applyLeaving() {
               <Button
                 v-if="canEdit"
                 variant="ghost"
+                label="Edit joining details"
                 data-testid="person-edit-joining"
                 @click="openEdit('joining')"
               >
@@ -768,6 +782,7 @@ function applyLeaving() {
               <Button
                 v-if="canEdit"
                 variant="ghost"
+                label="Edit approvers and shift"
                 data-testid="person-edit-approvers"
                 @click="openEdit('approvers')"
               >
@@ -1003,13 +1018,21 @@ function applyLeaving() {
            fields it shows and submits is decided by `editingCard`/
            `CARD_FIELDS`, not by which dialog markup is on screen. -->
       <Dialog
-        v-model="editDialogOpen"
+        :model-value="editDialogOpen"
         :options="{ title: editDialogTitle, size: 'lg' }"
+        disable-outside-click-to-close
+        @update:model-value="editSheet.onUpdate"
       >
         <template #body-content>
-          <div
+          <!-- Save sits in the dialog's actions slot, outside this form, so it
+               submits by `form` id. No field is required here: the server's
+               refusal is the form-level alert below. -->
+          <form
+            id="person-edit-editor"
             class="space-y-4"
+            novalidate
             data-testid="person-edit-form"
+            @submit.prevent="submitEdit"
           >
             <template v-if="editingCard === 'overview'">
               <div>
@@ -1275,25 +1298,31 @@ function applyLeaving() {
             >
               {{ editError }}
             </p>
-          </div>
+          </form>
         </template>
         <template #actions>
-          <div class="flex items-center gap-2">
+          <SheetActions
+            :confirming="editSheet.confirming.value"
+            @keep="editSheet.keep"
+            @discard="editSheet.discard"
+          >
             <Button
               variant="solid"
               theme="blue"
-              :loading="savePerson.loading"
-              @click="submitEdit"
+              type="submit"
+              form="person-edit-editor"
+              :aria-disabled="savePerson.loading ? 'true' : undefined"
+              :aria-busy="savePerson.loading ? 'true' : undefined"
             >
-              Save
+              {{ savePerson.loading ? 'Saving…' : 'Save' }}
             </Button>
             <Button
               variant="ghost"
-              @click="closeEdit"
+              @click="editSheet.requestClose"
             >
               Cancel
             </Button>
-          </div>
+          </SheetActions>
         </template>
       </Dialog>
 
@@ -1333,10 +1362,10 @@ function applyLeaving() {
       >
         <div class="w-full lg:w-80">
           <SearchField
-            v-model="query"
             label="Search"
             placeholder="Name, employee number or work email"
             maxlength="60"
+            @update:model-value="debounced.search"
           />
         </div>
         <label class="flex min-h-11 items-center gap-2 text-sm text-ink-gray-8">
@@ -1380,6 +1409,13 @@ function applyLeaving() {
           </template>
         </p>
 
+        <p
+          class="sr-only"
+          role="status"
+        >
+          {{ sortStatus }}
+        </p>
+
         <!-- Desktop: a compact table in plain markup, sortable headers with
              `aria-sort` the way ReportTable does it (KTD1). The name is the
              same button the phone card is, so a row opens exactly as before. -->
@@ -1404,13 +1440,15 @@ function applyLeaving() {
                   <button
                     type="button"
                     class="inline-flex min-h-9 cursor-pointer items-center gap-1 uppercase"
+                    aria-description="Sortable"
                     @click="toggleSort('employee_name')"
                   >
                     Name
                     <span
                       aria-hidden="true"
                       class="w-3"
-                    >{{ sortArrow('employee_name') }}</span>
+                      :class="ariaSort('employee_name') ? '' : 'text-ink-gray-5'"
+                    >{{ sortArrow(ariaSort('employee_name')) }}</span>
                   </button>
                 </th>
                 <th
@@ -1427,13 +1465,15 @@ function applyLeaving() {
                   <button
                     type="button"
                     class="inline-flex min-h-9 cursor-pointer items-center gap-1 uppercase"
+                    aria-description="Sortable"
                     @click="toggleSort('department')"
                   >
                     Department
                     <span
                       aria-hidden="true"
                       class="w-3"
-                    >{{ sortArrow('department') }}</span>
+                      :class="ariaSort('department') ? '' : 'text-ink-gray-5'"
+                    >{{ sortArrow(ariaSort('department')) }}</span>
                   </button>
                 </th>
                 <th
@@ -1451,13 +1491,15 @@ function applyLeaving() {
                   <button
                     type="button"
                     class="inline-flex min-h-9 cursor-pointer items-center gap-1 uppercase"
+                    aria-description="Sortable"
                     @click="toggleSort('date_of_joining')"
                   >
                     Joined
                     <span
                       aria-hidden="true"
                       class="w-3"
-                    >{{ sortArrow('date_of_joining') }}</span>
+                      :class="ariaSort('date_of_joining') ? '' : 'text-ink-gray-5'"
+                    >{{ sortArrow(ariaSort('date_of_joining')) }}</span>
                   </button>
                 </th>
               </tr>

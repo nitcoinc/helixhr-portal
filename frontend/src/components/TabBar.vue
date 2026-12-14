@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onUpdated, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import { FADE_PX, edgeMask, edgesOf } from '@/lib/edgeFade'
 import { tabIndexForKey } from '@/lib/tabKeys'
 
 // Plan 2026-10-17-001 U3 (R17; MH-01, AI-07, AI-09, AI-14, HR-09). The one
@@ -11,7 +12,8 @@ import { tabIndexForKey } from '@/lib/tabKeys'
 // Two modes:
 //   - a `role="tablist"` (default) for views of one page, where the
 //     selection lives in `?tab=` or local state. Roving tabindex, automatic
-//     activation: ArrowLeft/Right move and select, Home/End jump.
+//     activation: ArrowLeft/Right move and select, Home/End jump. With
+//     `manual` the arrows only move focus and Enter or Space selects.
 //   - `nav` for route-segment sections (/settings/<key>, /profile/<key>):
 //     links with `aria-current="page"`. Every link stays in the Tab order,
 //     as links in a nav do; the arrow keys and Home/End only move focus.
@@ -28,17 +30,19 @@ const props = defineProps({
   /** The strip's accessible name. */
   label: { type: String, required: true },
   nav: { type: Boolean, default: false },
+  /** Arrow keys only move focus; Enter, Space or a click selects. For strips
+   * whose selection changes the URL or fetches, so a pass over the tabs
+   * neither fills the history nor loads every view on the way. */
+  manual: { type: Boolean, default: false },
   /** The panel the tabs control. Tab ids become `${panelId}-tab-${key}`, so
-   * the panel can name its tab with `aria-labelledby`. */
+   * the panel (`role="tabpanel"`) can name its tab with `aria-labelledby`.
+   * There is no `aria-controls`: no screen reader acts on it. */
   panelId: { type: String, default: '' },
   /** `line` on paper and cards; `field` is the week's day picker, equal
    * columns on the deep field. */
   variant: { type: String, default: 'line', validator: (value) => ['line', 'field'].includes(value) },
 })
 const emit = defineEmits(['update:modelValue'])
-
-// Far enough in from the edge that a revealed tab clears the fade.
-const FADE_PX = 32
 
 const root = ref(null)
 const tabEls = []
@@ -74,7 +78,7 @@ function onKeydown(event, index) {
   const next = tabIndexForKey(event.key, index, props.tabs.length)
   if (next < 0) return
   event.preventDefault()
-  if (!props.nav) select(props.tabs[next])
+  if (!props.nav && !props.manual) select(props.tabs[next])
   // The element exists before the selection lands (a route change is
   // async), so focus moves now and the tabindex follows.
   tabEls[next]?.focus()
@@ -83,8 +87,9 @@ function onKeydown(event, index) {
 function measure() {
   const el = root.value
   if (!el || !line.value) return
-  fadeLeft.value = el.scrollLeft > 1
-  fadeRight.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+  const edges = edgesOf(el)
+  fadeLeft.value = edges.left
+  fadeRight.value = edges.right
 }
 
 function reducedMotion() {
@@ -134,11 +139,8 @@ const rootStyle = computed(() => {
   // bar sits on it without a negative margin -- which an overflow-x scroller
   // would clip.
   const style = { boxShadow: 'inset 0 -1px 0 var(--outline-gray-2)' }
-  if (fadeLeft.value || fadeRight.value) {
-    const start = fadeLeft.value ? 'transparent' : '#000'
-    const end = fadeRight.value ? 'transparent' : '#000'
-    style.maskImage = `linear-gradient(to right, ${start}, #000 ${FADE_PX}px, #000 calc(100% - ${FADE_PX}px), ${end})`
-  }
+  const mask = edgeMask(fadeLeft.value, fadeRight.value)
+  if (mask) style.maskImage = mask
   return style
 })
 
@@ -146,14 +148,14 @@ function tabClass(tab) {
   const selected = isSelected(tab)
   if (!line.value) {
     return [
-      'relative flex cursor-pointer flex-col items-center gap-1 border-r border-white/10 px-1 pb-2 pt-2.5 last:border-r-0 hover:bg-white/10 focus-visible:[outline-offset:-3px]',
+      'relative flex cursor-pointer flex-col items-center gap-1 border-r border-white/10 px-1 pb-2 pt-2.5 last:border-r-0 hover:bg-white/10 active:bg-white/20 focus-visible:[outline-offset:-3px]',
       selected ? 'bg-white/15' : '',
       tab.class,
     ]
   }
   return [
     // The ring sits inside the tab: outside it, the scroller would clip it.
-    'flex min-h-11 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap border-b-2 px-3 text-sm font-medium focus-visible:[outline-offset:-3px]',
+    'flex min-h-11 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap border-b-2 px-3 text-sm font-medium active:bg-surface-gray-2 focus-visible:[outline-offset:-3px]',
     selected ? 'border-heading text-ink-gray-9' : 'border-transparent text-ink-gray-6 hover:text-ink-gray-9',
     tab.class,
   ]
@@ -186,7 +188,6 @@ function tabClass(tab) {
       :role="nav ? undefined : 'tab'"
       :aria-selected="nav ? undefined : isSelected(tab) ? 'true' : 'false'"
       :aria-current="nav && isSelected(tab) ? 'page' : undefined"
-      :aria-controls="!nav && panelId ? panelId : undefined"
       :aria-label="nameOf(tab)"
       :tabindex="nav ? undefined : index === focusIndex ? 0 : -1"
       :class="tabClass(tab)"

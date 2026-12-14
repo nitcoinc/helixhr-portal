@@ -186,7 +186,7 @@ test('employee submits a week, manager rejects with a comment, employee edits an
   const grid = empPage.getByTestId('week-grid')
   await grid.getByRole('button', { name: 'Add a project row' }).click()
   await grid
-    .getByLabel(/^Project for row/)
+    .getByLabel(/^Project, row/)
     .selectOption({ label: 'Timesheet Approval Spec Project' })
   await grid.locator('input[type="number"]').first().fill('4')
   await empPage.getByRole('button', { name: 'Save', exact: true }).click()

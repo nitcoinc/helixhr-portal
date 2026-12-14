@@ -1,7 +1,8 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { nextTick, onBeforeUnmount, ref, useId } from 'vue'
 import { call } from '@/lib/api'
 import { notify } from '@/lib/notify'
+import { useDismissable } from '@/lib/useDismissable'
 
 // Plan 2026-10-04-001 U5 (resolved decisions 3 and 14). Export is two calls:
 // POST `request_export` builds the file and returns a one-time token, then a
@@ -21,8 +22,7 @@ import { notify } from '@/lib/notify'
 const props = defineProps({
   reportKey: { type: String, required: true },
   canExport: { type: Boolean, default: false },
-  /** Plan 2026-10-15-001 R5: a reason shown as visible text beside the
-   * disabled button, instead of the screen-reader-only default. */
+  /** Overrides the default reason shown beside the disabled button. */
   disabledReason: { type: String, default: '' },
   /** `{filters, group_by, sort, hidden}` -- what the screen shows now. */
   query: { type: Object, required: true },
@@ -35,8 +35,11 @@ const FORMATS = [
 ]
 
 const id = useId()
-const root = ref(null)
 const open = ref(false)
+const exportTrigger = ref(null)
+const exportPanel = ref(null)
+const exportsTrigger = ref(null)
+const exportsPanel = ref(null)
 const working = ref('')
 const error = ref('')
 const notice = ref('')
@@ -77,23 +80,9 @@ function downloadUrl(row) {
   return `/api/method/helixhr.api.download_report_export?export=${encodeURIComponent(row.name)}`
 }
 
-function onDocumentClick(event) {
-  if (root.value && !root.value.contains(event.target)) {
-    open.value = false
-    exportsOpen.value = false
-  }
-}
-function onKeydown(event) {
-  if (event.key === 'Escape') {
-    open.value = false
-    exportsOpen.value = false
-  }
-}
-onMounted(() => document.addEventListener('click', onDocumentClick))
-onBeforeUnmount(() => {
-  document.removeEventListener('click', onDocumentClick)
-  clearTimeout(pollTimer)
-})
+const { close: closeMenu } = useDismissable(open, { trigger: exportTrigger, panel: exportPanel })
+useDismissable(exportsOpen, { trigger: exportsTrigger, panel: exportsPanel })
+onBeforeUnmount(() => clearTimeout(pollTimer))
 
 function toggle() {
   error.value = ''
@@ -102,7 +91,8 @@ function toggle() {
 }
 
 async function exportAs(format) {
-  open.value = false
+  // The format button hides with the list; the trigger is where focus belongs.
+  closeMenu(true)
   error.value = ''
   notice.value = ''
   working.value = format
@@ -127,26 +117,28 @@ async function exportAs(format) {
     error.value = failure?.messages?.[0] || "That export didn't work. Try again."
   } finally {
     working.value = ''
+    // The button was disabled while the file was built; it is the one stable
+    // place for focus to land, unless the person has moved on.
+    await nextTick()
+    const active = document.activeElement
+    if (!active || active === document.body || active === exportTrigger.value) exportTrigger.value?.focus()
   }
 }
 </script>
 
 <template>
   <div
-    ref="root"
     class="relative"
     data-testid="export-menu"
-    @keydown="onKeydown"
   >
     <button
+      ref="exportTrigger"
       type="button"
       class="inline-flex min-h-11 items-center gap-2 rounded-md border border-outline-gray-2 px-3 text-sm font-medium text-ink-gray-8 enabled:cursor-pointer enabled:hover:bg-surface-gray-2 disabled:opacity-60 sm:min-h-9"
-      aria-haspopup="menu"
       :aria-expanded="open ? 'true' : 'false'"
       :aria-controls="`${id}-menu`"
       :aria-describedby="canExport ? undefined : `${id}-why`"
       :disabled="!canExport || !!working"
-      :title="canExport ? undefined : disabledReason || 'Your access lets you run this report, not export it.'"
       @click="toggle"
     >
       <span
@@ -156,8 +148,26 @@ async function exportAs(format) {
       />
       {{ working ? 'Exporting…' : 'Export' }}
     </button>
+    <div
+      v-show="open"
+      :id="`${id}-menu`"
+      ref="exportPanel"
+      class="surface-card elev-2 absolute right-0 z-20 mt-1 w-48 p-1"
+    >
+      <button
+        v-for="format in FORMATS"
+        :key="format.value"
+        type="button"
+        class="flex min-h-11 w-full cursor-pointer items-center rounded px-3 text-left text-sm text-ink-gray-8 hover:bg-surface-gray-2 sm:min-h-9"
+        @click="exportAs(format.value)"
+      >
+        {{ format.label }}
+      </button>
+    </div>
+
     <button
       v-if="canExport"
+      ref="exportsTrigger"
       type="button"
       class="ml-2 inline-flex min-h-11 cursor-pointer items-center text-sm text-blue-700 underline underline-offset-2 sm:min-h-9"
       :aria-expanded="exportsOpen ? 'true' : 'false'"
@@ -167,34 +177,10 @@ async function exportAs(format) {
     >
       My exports<span v-if="myExports.some(isActive)">&nbsp;(preparing…)</span>
     </button>
-    <span
-      v-if="!canExport"
-      :id="`${id}-why`"
-      :class="disabledReason ? 'text-sm text-ink-gray-6' : 'sr-only'"
-      data-testid="export-blocked-reason"
-    >{{ disabledReason || 'Your access lets you run this report, not export it.' }}</span>
-
-    <div
-      v-show="open"
-      :id="`${id}-menu`"
-      role="menu"
-      class="surface-card elev-2 absolute right-0 z-20 mt-1 w-48 p-1"
-    >
-      <button
-        v-for="format in FORMATS"
-        :key="format.value"
-        type="button"
-        role="menuitem"
-        class="flex min-h-11 w-full cursor-pointer items-center rounded px-3 text-left text-sm text-ink-gray-8 hover:bg-surface-gray-2 sm:min-h-9"
-        @click="exportAs(format.value)"
-      >
-        {{ format.label }}
-      </button>
-    </div>
-
     <section
       v-show="exportsOpen"
       :id="`${id}-exports`"
+      ref="exportsPanel"
       class="surface-card elev-2 absolute right-0 z-20 mt-1 w-80 max-w-[calc(100vw-2rem)] p-3"
       aria-label="My exports"
       data-testid="my-exports"
@@ -241,6 +227,13 @@ async function exportAs(format) {
         </li>
       </ul>
     </section>
+
+    <span
+      v-if="!canExport"
+      :id="`${id}-why`"
+      class="text-sm text-ink-gray-6"
+      data-testid="export-blocked-reason"
+    >{{ disabledReason || 'Your access lets you run this report, not export it.' }}</span>
 
     <p
       v-if="error"

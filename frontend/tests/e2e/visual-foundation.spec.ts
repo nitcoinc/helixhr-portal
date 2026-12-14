@@ -102,6 +102,65 @@ async function horizontalOverflow(page: Page) {
   )
 }
 
+/** Text that a box cuts off or spills out of, read off the rendered page. A
+ * fixed-height badge or a calendar cell holding text that no longer fits is
+ * what a bigger text size breaks first. `overflowY` is checked whatever the
+ * `overflow` value, because a spill is as unreadable as a clip. */
+async function clippedText(page: Page) {
+  return page.evaluate(() => {
+    const found: string[] = []
+    for (const element of document.body.querySelectorAll<HTMLElement>('*')) {
+      const own = [...element.childNodes].some(
+        (node) => node.nodeType === Node.TEXT_NODE && (node.textContent || '').trim() !== '',
+      )
+      if (!own) continue
+      const style = getComputedStyle(element)
+      if (style.display === 'none' || style.display === 'inline' || style.visibility === 'hidden') continue
+      if (style.clip === 'rect(0px, 0px, 0px, 0px)') continue
+      if (element.clientHeight === 0 && element.clientWidth === 0) continue
+      // A name cut short with an ellipsis is a design choice; one squeezed to
+      // nothing (narrower than three characters) is a clip.
+      const ellipsis =
+        style.textOverflow === 'ellipsis' && element.clientWidth >= 3 * parseFloat(style.fontSize)
+      const clipsX =
+        !ellipsis && style.overflowX !== 'visible' && element.scrollWidth > element.clientWidth + 1
+      // 4px of slack: an inline badge's padding reaches past its line box.
+      const clipsY = element.scrollHeight > element.clientHeight + 4
+      if (clipsX || clipsY) {
+        found.push(
+          `${location.pathname} ${element.tagName}.${element.className
+            .toString()
+            .split(/\s+/)
+            .slice(0, 4)
+            .join('.')} "${(element.textContent || '').trim().slice(0, 30)}" ` +
+            `${element.scrollWidth}x${element.scrollHeight} in ${element.clientWidth}x${element.clientHeight}`,
+        )
+      }
+    }
+    return found
+  })
+}
+
+/** Every route at the given widths with the root at 32px (200% text): no
+ * sideways scroll, and no text cut off by its box. */
+async function expectNoClipsAtDoubleText(page: Page, routes: string[], widths = [360, 1280]) {
+  await page.addInitScript(() => {
+    document.addEventListener('DOMContentLoaded', () => {
+      document.documentElement.style.fontSize = '32px'
+    })
+  })
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 720 })
+    for (const route of routes) {
+      await page.goto(route)
+      await page.waitForLoadState('networkidle')
+      expect(await horizontalOverflow(page), `${route} at ${width}px, 200% text`).toBe(0)
+      const clipped = await clippedText(page)
+      expect(clipped, `${route} at ${width}px\n${clipped.join('\n')}`).toEqual([])
+    }
+  }
+}
+
 /** The home page's card surface, read off the rendered page (R1, R2, R6).
  *
  * Two properties and no screenshot, because a screenshot comparison cannot
@@ -274,7 +333,8 @@ test.describe('employee', () => {
 
     const region = page.locator('[data-async-state="requests-list:pending"]')
     await expect(region).toBeVisible()
-    await expect(region.getByRole('status')).toHaveAttribute('aria-busy', 'true')
+    await expect(region).toHaveAttribute('aria-busy', 'true')
+    await expect(region.getByRole('status')).toHaveText(/Loading requests list/)
     // "Sized" is the load-bearing word: an unsized skeleton is what produced
     // the U0 baseline's 0.8431 CLS.
     const height = await region.evaluate((node) => node.getBoundingClientRect().height)
@@ -357,7 +417,8 @@ test.describe('employee', () => {
   test('200% text zoom does not create horizontal scroll', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 720 })
     // Doubling the root font size is the deterministic stand-in for a browser
-    // text-zoom setting; every size in this app is relative to it.
+    // text-size setting. Text sizes are rem (tailwind.config.cjs, index.css),
+    // so this really enlarges text; the next test pins that down.
     await page.addInitScript(() => {
       document.addEventListener('DOMContentLoaded', () => {
         document.documentElement.style.fontSize = '32px'
@@ -375,11 +436,63 @@ test.describe('employee', () => {
     ]) {
       await page.goto(route)
       await page.waitForLoadState('networkidle')
+      // A page still showing its loading skeleton is not the page to measure.
+      await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
       expect(await horizontalOverflow(page), `${route} at 200% text`).toBe(0)
     }
   })
 
   // ── Scenario 4 ────────────────────────────────────────────────────────
+  test('200% text leaves no clipped text on Roster or Timesheet', async ({ page }) => {
+    await expectNoClipsAtDoubleText(page, ['/helixhr/roster', '/helixhr/timesheet'])
+  })
+
+  test('text follows the root font size, and is unchanged at the default', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/helixhr/')
+    await page.waitForLoadState('networkidle')
+
+    // frappe-ui's px sizes at the 16px default; the rem tuples must land on
+    // the same numbers, then double with the root.
+    const sizes: Record<string, number> = {
+      'text-xs': 12,
+      'text-sm': 13,
+      'text-base': 14,
+      'text-lg': 16,
+      'text-xl': 18,
+      'text-2xl': 20,
+      'text-3xl': 24,
+      'type-display': 40,
+      'type-page-title': 26,
+      'type-section': 18,
+      label: 11,
+    }
+    const read = () =>
+      page.evaluate((classes) => {
+        const out: Record<string, number> = {}
+        for (const name of classes) {
+          const probe = document.createElement('span')
+          probe.className = name
+          document.body.append(probe)
+          out[name] = parseFloat(getComputedStyle(probe).fontSize)
+          probe.remove()
+        }
+        out.h1 = parseFloat(getComputedStyle(document.querySelector('h1')!).fontSize)
+        return out
+      }, Object.keys(sizes))
+
+    const atDefault = await read()
+    for (const [name, px] of Object.entries(sizes)) expect(atDefault[name], name).toBe(px)
+    expect(atDefault.h1).toBe(26)
+
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px'
+    })
+    const atDouble = await read()
+    for (const [name, px] of Object.entries(sizes)) expect(atDouble[name], name).toBe(px * 2)
+    expect(atDouble.h1).toBe(52)
+  })
+
   test('an overlay traps focus, closes with Escape, and gives focus back', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/helixhr/')
@@ -444,6 +557,75 @@ test.describe('employee', () => {
     expect(findings, findings.join('\n')).toEqual([])
   })
 
+  // WCAG 1.4.3 / 1.4.11, read off computed style. A probe element carries the
+  // class a rule targets, so the ratio is measured on the shipped stylesheet
+  // whatever this site's data happens to show.
+  test('the colours index.css owns clear their contrast floors', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/helixhr/profile/contact')
+    const mobile = page.getByTestId('profile-editable-cell_number').getByLabel('Mobile')
+    await expect(mobile).toBeVisible()
+
+    const ratios = await page.evaluate(() => {
+      const channels = (css: string) => (css.match(/[\d.]+/g) || []).map(Number)
+      const luminance = (css: string) => {
+        const [r, g, b] = channels(css).slice(0, 3).map((value) => {
+          const unit = value / 255
+          return unit <= 0.03928 ? unit / 12.92 : ((unit + 0.055) / 1.055) ** 2.4
+        })
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+      }
+      const ratio = (a: string, b: string) => {
+        const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+        return (high + 0.05) / (low + 0.05)
+      }
+      /** The first ancestor background that is actually painted. */
+      const groundOf = (node: Element) => {
+        for (let up: Element | null = node.parentElement; up; up = up.parentElement) {
+          const colour = getComputedStyle(up).backgroundColor
+          if (channels(colour).length < 4 || channels(colour)[3] === 1) return colour
+        }
+        return 'rgb(255, 255, 255)'
+      }
+      const probe = (html: string) => {
+        const holder = document.createElement('div')
+        holder.innerHTML = html
+        document.body.append(holder)
+        return holder.firstElementChild as HTMLElement
+      }
+
+      const input = document.querySelector('[data-testid="profile-editable-cell_number"] input') as HTMLElement
+      const tile = probe('<div class="date-tile"><span class="date-tile-month">Mar</span></div>')
+        .firstElementChild as HTMLElement
+      const placeholder = probe(
+        '<input class="bg-surface-gray-2 placeholder-ink-gray-4" placeholder="Reason">',
+      )
+      const hover = probe('<input class="bg-surface-gray-3 placeholder-ink-gray-4" placeholder="Reason">')
+      return {
+        border: ratio(getComputedStyle(input).borderTopColor, groundOf(input)),
+        tileMonth: ratio(getComputedStyle(tile).color, getComputedStyle(tile.parentElement!).backgroundColor),
+        placeholder: ratio(getComputedStyle(placeholder, '::placeholder').color, getComputedStyle(placeholder).backgroundColor),
+        placeholderHover: ratio(getComputedStyle(hover, '::placeholder').color, getComputedStyle(hover).backgroundColor),
+      }
+    })
+    expect(ratios.border, 'input border against its card').toBeGreaterThanOrEqual(3)
+    expect(ratios.tileMonth, 'date tile month').toBeGreaterThanOrEqual(4.5)
+    expect(ratios.placeholder, 'placeholder on a subtle input').toBeGreaterThanOrEqual(4.5)
+    expect(ratios.placeholderHover, 'placeholder on a hovered subtle input').toBeGreaterThanOrEqual(4.5)
+  })
+
+  test('an iPhone-sized message box grows with its text where the browser can size it', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'field-sizing is not in WebKit or Firefox yet; those keep their rows')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/helixhr/leave')
+    await page.getByRole('button', { name: 'Ask for leave' }).click()
+    const reason = page.getByRole('dialog').getByLabel('Reason')
+    await expect(reason).toBeVisible()
+    const before = (await reason.boundingBox())!.height
+    await reason.fill(Array.from({ length: 12 }, (_, line) => `Line ${line + 1} of a long reason`).join('\n'))
+    expect((await reason.boundingBox())!.height).toBeGreaterThan(before)
+  })
+
   test('status is carried by words, not only by colour', async ({ page }) => {
     await page.goto('/helixhr/leave')
     await page.waitForLoadState('networkidle')
@@ -493,12 +675,11 @@ test.describe('employee', () => {
     expect(parseFloat(style.duration)).toBeLessThan(0.05)
     expect(parseFloat(style.opacity)).toBe(1)
     // And the caption still says what is happening, which is the part a
-    // stopped animation cannot carry. Scoped by name: the search hint is a
-    // second, always-rendered status region on this page.
-    await expect(page.getByRole('status', { name: 'Loading requests list' })).toHaveAttribute(
-      'aria-busy',
-      'true',
-    )
+    // stopped animation cannot carry. Scoped to the region: the search hint
+    // is a second, always-rendered status region on this page.
+    const region = page.locator('[data-async-state="requests-list:pending"]')
+    await expect(region).toHaveAttribute('aria-busy', 'true')
+    await expect(region.getByRole('status')).toHaveText(/Loading requests list/)
 
     // And the other skeleton shape, on a phase 3 anchored block: 'field'
     // draws its pulse on `bg-field/10` rather than `bg-surface-gray-2`, so
@@ -745,8 +926,18 @@ test.describe('manager', () => {
     for (const route of MANAGER_ROUTES) {
       await page.goto(route)
       await page.waitForLoadState('networkidle')
+      // A page still showing its loading skeleton is not the page to measure.
+      await expect(page.locator('[aria-busy="true"]')).toHaveCount(0)
       expect(await horizontalOverflow(page), `${route} at 200% text`).toBe(0)
     }
+  })
+
+  test('200% text leaves no clipped text on Team, Roster or Approvals', async ({ page }) => {
+    await expectNoClipsAtDoubleText(page, [
+      '/helixhr/team',
+      '/helixhr/roster',
+      '/helixhr/approvals',
+    ])
   })
 
   test('reduced motion stops the pulse on the team week too', async ({ browser }) => {
@@ -768,9 +959,29 @@ test.describe('manager', () => {
     const style = await heldSkeletonStyle(page, 'team')
     expect(parseFloat(style.duration)).toBeLessThan(0.05)
     expect(parseFloat(style.opacity)).toBe(1)
-    await expect(page.getByRole('status')).toHaveAttribute('aria-busy', 'true')
+    await expect(page.locator('[data-async-state="team:pending"]')).toHaveAttribute(
+      'aria-busy',
+      'true',
+    )
 
     release()
+    await context.close()
+  })
+})
+
+// HR sees an "Open Desk" link in the phone app bar, which is the widest the
+// bar gets: at 200% text it has to wrap rather than push the page sideways.
+test.describe('hr app bar', () => {
+  test.beforeEach(async ({}, testInfo) => {
+    test.skip(testInfo.project.name !== 'employee', 'run once, as HR, from the employee project')
+  })
+
+  test('200% text wraps the phone app bar and leaves no clipped text for HR', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ storageState: 'tests/.auth/hr.json' })
+    const page = await context.newPage()
+    await expectNoClipsAtDoubleText(page, ['/helixhr/approvals', '/helixhr/roster'], [360])
     await context.close()
   })
 })
@@ -836,7 +1047,7 @@ async function exportCsv(page: Page) {
   await page.goto(LEDGER_URL)
   await expect(page.getByRole('heading', { name: 'Leave ledger', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Export', exact: true }).click()
-  await page.getByRole('menuitem', { name: /CSV/ }).click()
+  await page.getByRole('button', { name: /CSV/ }).click()
 }
 
 async function coarsePhone(browser: Browser) {

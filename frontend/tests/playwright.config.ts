@@ -139,8 +139,10 @@ export default defineConfig({
       // timesheet entry and approval, requests) are single-run-per-site by
       // design -- one of them signs a session out and another consumes a
       // leave allocation -- so a second pass in the same run would fight the
-      // first rather than test a second engine.
-      testMatch: /(console-clean|login-dashboard|navigation|visual-foundation|hardening|roster|command-palette)\.spec\.ts/,
+      // first rather than test a second engine. `leave` and
+      // `requests-conversation` are listed for their sheet scenarios alone,
+      // which send nothing; every other test in them skips on this project.
+      testMatch: /(console-clean|login-dashboard|navigation|visual-foundation|hardening|roster|command-palette|leave|requests-conversation)\.spec\.ts/,
     },
     // P2-U0: the pinned quality baseline, present only when BASELINE_MODE
     // is set. The spec owns the viewport, CPU and network profile itself (a

@@ -3,8 +3,10 @@
 // Shared thread and message box for requests.
 import { ref, computed, nextTick, useId } from 'vue'
 import { call } from '@/lib/api'
+import { useFieldErrors } from '@/lib/fieldErrors'
 import { formatDateTime } from '@/lib/dates'
 import { Button } from 'frappe-ui'
+import { notify } from '@/lib/notify'
 import Icon from '@/components/Icon.vue'
 
 const props = defineProps({
@@ -38,6 +40,10 @@ const emit = defineEmits(['posted', 'refetch', 'new-request'])
 
 const message = ref('')
 const posting = ref(false)
+// Which of the handler's two buttons is in flight, for its busy label.
+const postingWait = ref(false)
+const { errors, errorId, aria, ensure, clearOnChange } = useFieldErrors('thread')
+clearOnChange('message', message)
 const postError = ref('')
 // R12: set when Send and wait was refused; the offer shows only once the
 // refetched detail no longer allows Need info.
@@ -94,12 +100,38 @@ const combinedTimeline = computed(() => {
   // Frappe timestamps share one zero-padded site-time format, so they sort as
   // strings; `new Date()` rejects the space-separated form in Safari.
   result.sort((a, b) => String(a.on || '').localeCompare(String(b.on || '')))
+  // A key that survives a refetch that prepends or reorders, so Vue moves
+  // rows instead of rewriting their text. The counter keeps two entries
+  // written in the same second apart.
+  const seen = new Map()
+  for (const item of result) {
+    const base = `${item.on}|${item.isMilestone ? item.label : `${item.kind}|${item.author}`}`
+    const count = seen.get(base) || 0
+    seen.set(base, count + 1)
+    item.key = `${base}|${count}`
+  }
   return result
 })
 
+// The button that was pressed stays focusable (aria-disabled), but the page
+// re-renders around it after a post; put focus back where the next reply is
+// typed once the box has stopped being read-only.
+async function returnFocus() {
+  await nextTick()
+  box.value?.focus()
+}
+
+// The page that owns this thread re-reads the request after a post, which
+// swaps the thread for its skeleton and back; it asks for focus again then.
+defineExpose({ focusBox: () => box.value?.focus() })
+
 async function sendNote() {
   const text = message.value.trim()
-  if (!text || posting.value || props.closed) return
+  if (posting.value || props.closed) return
+  if (!ensure('message', text, 'Write a message first.')) {
+    box.value?.focus()
+    return
+  }
   if (tooLong.value) {
     postError.value = `Too long. Keep it under ${detailsMax} characters.`
     return
@@ -123,24 +155,29 @@ async function sendNote() {
     }
     message.value = ''
     emit('posted')
-    await nextTick()
-    box.value?.focus()
+    notify.success(isEmployee.value ? 'Reply sent' : 'Comment sent')
   } catch (failure) {
     postError.value = failure?.messages?.[0] || "That didn't send. Try again."
   } finally {
     posting.value = false
+    await returnFocus()
   }
 }
 
 async function sendAndWait() {
   const text = message.value.trim()
-  if (!text || posting.value || props.closed) return
+  if (posting.value || props.closed) return
+  if (!ensure('message', text, 'Write a message first.')) {
+    box.value?.focus()
+    return
+  }
   if (tooLong.value) {
     postError.value = `Too long. Keep it under ${detailsMax} characters.`
     return
   }
 
   posting.value = true
+  postingWait.value = true
   postError.value = ''
   waitRefused.value = false
   try {
@@ -154,14 +191,15 @@ async function sendAndWait() {
     })
     message.value = ''
     emit('posted')
-    await nextTick()
-    box.value?.focus()
+    notify.success('Sent. Waiting for a reply')
   } catch (failure) {
     postError.value = failure?.messages?.[0] || "That didn't send. Try again."
     waitRefused.value = true
     emit('refetch')
   } finally {
     posting.value = false
+    postingWait.value = false
+    await returnFocus()
   }
 }
 </script>
@@ -179,11 +217,10 @@ async function sendAndWait() {
       v-if="combinedTimeline.length"
       class="space-y-2"
       aria-label="Conversation"
-      aria-live="polite"
     >
       <li
-        v-for="(item, index) in combinedTimeline"
-        :key="index"
+        v-for="item in combinedTimeline"
+        :key="item.key"
       >
         <!-- Milestone -->
         <div
@@ -276,9 +313,18 @@ async function sendAndWait() {
         v-model="message"
         data-testid="thread-box"
         class="min-h-20 w-full rounded-md border border-outline-gray-2 bg-surface-white p-2 text-sm text-ink-gray-8"
-        :disabled="posting"
+        :readonly="posting"
         rows="2"
+        aria-required="true"
+        v-bind="aria('message')"
       />
+      <p
+        v-if="errors.message"
+        :id="errorId('message')"
+        class="mt-1 text-sm text-ink-red-4"
+      >
+        {{ errors.message }}
+      </p>
 
       <!-- Handler mode: two buttons with plain explanations -->
       <div
@@ -290,21 +336,23 @@ async function sendAndWait() {
             variant="solid"
             theme="blue"
             class="min-h-11"
-            :disabled="!message.trim() || tooLong || posting"
+            :aria-disabled="posting ? 'true' : undefined"
+            :aria-busy="posting && !postingWait ? 'true' : undefined"
             data-testid="thread-post"
             @click="sendNote"
           >
-            Send
+            {{ posting && !postingWait ? 'Sending…' : 'Send' }}
           </Button>
           <button
             v-if="canNeedInfo"
             type="button"
-            class="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-outline-gray-3 bg-surface-white px-4 text-sm font-medium text-ink-gray-9 hover:bg-surface-gray-2 disabled:opacity-50"
-            :disabled="!message.trim() || tooLong || posting"
+            class="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-outline-gray-3 bg-surface-white px-4 text-sm font-medium text-ink-gray-9 hover:bg-surface-gray-2"
+            :aria-disabled="posting ? 'true' : undefined"
+            :aria-busy="postingWait ? 'true' : undefined"
             data-testid="thread-send-and-wait"
             @click="sendAndWait"
           >
-            Send and wait for reply
+            {{ postingWait ? 'Sending…' : 'Send and wait for reply' }}
           </button>
         </div>
         <p class="text-xs text-ink-gray-5">
@@ -329,11 +377,12 @@ async function sendAndWait() {
           variant="solid"
           theme="blue"
           class="min-h-11"
-          :disabled="!message.trim() || tooLong || posting"
+          :aria-disabled="posting ? 'true' : undefined"
+          :aria-busy="posting ? 'true' : undefined"
           data-testid="thread-post"
           @click="sendNote"
         >
-          {{ isWaiting ? 'Reply' : 'Send' }}
+          {{ posting ? 'Sending…' : isWaiting ? 'Reply' : 'Send' }}
         </Button>
         <span
           v-if="message.length > detailsMax * 0.8"

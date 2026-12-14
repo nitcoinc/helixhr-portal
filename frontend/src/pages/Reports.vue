@@ -17,6 +17,7 @@ import { presetRange } from '@/lib/datePresets'
 import { today } from '@/lib/dates'
 import { ALL_COMPANIES, fromQuery, toQuery } from '@/lib/reportQuery'
 import { roundHours } from '@/lib/hours'
+import { sortMessage } from '@/lib/sortAria'
 import { readRecentReports, recordRecentReport } from '@/lib/recentReports'
 
 // Plan 2026-10-04-001 U4. Two routes, one page:
@@ -186,6 +187,8 @@ const tabs = computed(() =>
     ? [{ key: 'reports', label: 'Reports' }, { key: 'exports', label: 'Export log' }]
     : [{ key: 'exports', label: 'Export log' }],
 )
+// TabBar draws nothing for a single tab, so the panel is named only when a bar exists.
+const hasTabBar = computed(() => showExportLog.value && tabs.value.length > 1)
 const pickedTab = ref('reports')
 const catalogTab = computed(() => (catalog.value.length ? pickedTab.value : 'exports'))
 // AI-09: the catalog's promise is wrong for someone who can only read the log.
@@ -213,8 +216,14 @@ watch(
   { immediate: true },
 )
 
+// Said from here, not from the table: the results area swaps for a skeleton
+// while a re-run loads, which would take a status element in it away.
+const sortStatus = ref('')
+
 function onSort(value) {
   sort.value = value
+  const column = value && result.value?.columns.find((item) => item.fieldname === value.field)
+  sortStatus.value = column ? sortMessage(column.label || column.fieldname, value.order) : sortMessage('', null)
   if (lastRun.value) run()
   else syncUrl()
 }
@@ -331,14 +340,20 @@ async function openInDesk() {
           class="mb-4"
           :tabs="tabs"
           label="Reports sections"
+          panel-id="reports-sections"
         />
-        <ExportLog v-if="showExportLog && catalogTab === 'exports'" />
-        <ReportCatalog
-          v-else
-          :catalog="catalog"
-          :recent="recentEntries"
-          :carry-query="carryQuery"
-        />
+        <div
+          :role="hasTabBar ? 'tabpanel' : undefined"
+          :aria-labelledby="hasTabBar ? `reports-sections-tab-${catalogTab}` : undefined"
+        >
+          <ExportLog v-if="showExportLog && catalogTab === 'exports'" />
+          <ReportCatalog
+            v-else
+            :catalog="catalog"
+            :recent="recentEntries"
+            :carry-query="carryQuery"
+          />
+        </div>
       </template>
 
       <template v-else>
@@ -473,6 +488,13 @@ async function openInDesk() {
               </dd>
             </div>
           </dl>
+
+          <p
+            class="sr-only"
+            role="status"
+          >
+            {{ sortStatus }}
+          </p>
 
           <AsyncState
             v-if="!runMessage"

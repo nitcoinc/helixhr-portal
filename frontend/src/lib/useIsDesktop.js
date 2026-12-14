@@ -1,4 +1,4 @@
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onScopeDispose, ref } from 'vue'
 
 // One breakpoint decides the *shape*, never the identity: the URL is the same
 // at both widths (KTD5). 1024px is where the shell drops the phone tab bar for
@@ -10,19 +10,17 @@ import { onMounted, onUnmounted, ref } from 'vue'
 // than becoming a shared UI primitive (P2-R9).
 const DESKTOP = '(min-width: 1024px)'
 
-/** `true` while the viewport is at desktop width. Starts `false`, so a first
- * render before mount is the phone shape rather than a guess. */
+/** `true` while the viewport is at desktop width. Read when the page is set
+ * up, so a desktop first render is the desktop shape: starting at the phone
+ * shape would build one layout, throw it away and build the other before the
+ * first paint. */
 export function useIsDesktop() {
-  const isDesktop = ref(false)
-  let query = null
+  const query = window.matchMedia(DESKTOP)
+  const isDesktop = ref(query.matches)
   function sync(event) {
     isDesktop.value = event.matches
   }
-  onMounted(() => {
-    query = window.matchMedia(DESKTOP)
-    isDesktop.value = query.matches
-    query.addEventListener('change', sync)
-  })
-  onUnmounted(() => query?.removeEventListener('change', sync))
+  query.addEventListener('change', sync)
+  onScopeDispose(() => query.removeEventListener('change', sync))
   return isDesktop
 }

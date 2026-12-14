@@ -605,6 +605,34 @@ test('a manager sees My team and no HR lane; timesheets have their own tab', asy
   expect(await bar(/^Leave/)).toBe('2px rgba(0, 0, 0, 0)')
 })
 
+test('the Approvals tabs pick on Enter, not on every arrow, and the panel names its tab', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'manager', 'this is the line-manager capability shape')
+
+  await page.goto('/helixhr/approvals?view=queue')
+  const leave = page.getByRole('tab', { name: /^Leave & attendance/ })
+  await expect(leave).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tabpanel', { name: /^Leave & attendance/ })).toBeVisible()
+  await expect(leave).not.toHaveAttribute('aria-controls', /.+/)
+
+  await leave.focus()
+  const entries = await page.evaluate(() => history.length)
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('tab', { name: /^Timesheets/ })).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(leave).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  expect(await page.evaluate(() => history.length)).toBe(entries)
+  await expect(page).toHaveURL(/view=queue/)
+  await expect(leave).toHaveAttribute('aria-selected', 'true')
+
+  await page.keyboard.press('Enter')
+  await expect(page).not.toHaveURL(/view=queue/)
+  await expect(page.getByRole('tab', { name: /^Timesheets/ })).toHaveAttribute('aria-selected', 'true')
+  expect(await page.evaluate(() => history.length)).toBe(entries + 1)
+})
+
 /** Plan 2026-10-15-002 R6 (AE2): HR Manager's Timesheets tab lists every
  * pending week in the company by approver -- here the oversight fixture's
  * group from `setup_playwright_fixtures`. */
@@ -736,12 +764,21 @@ test('the Requests page gains a To work on tab for a routed worker', async ({ pa
       page.getByTestId('work-filter-chips').getByRole('button', { name: 'Open' }),
     ).toHaveAttribute('aria-pressed', 'true')
 
-    // Keyboard: the tablist switches with the arrow keys.
+    // Keyboard: the arrows move focus, Enter picks. The URL (and the history
+    // behind it) changes on the pick, not on every tab passed.
     await page.goto('/helixhr/requests')
     await page.getByRole('tab', { name: 'My requests' }).focus()
+    const entries = await page.evaluate(() => history.length)
     await page.keyboard.press('ArrowRight')
+    await expect(page.getByRole('tab', { name: /^Team inbox/ })).toBeFocused()
+    await expect(page).not.toHaveURL(/tab=work/)
+    expect(await page.evaluate(() => history.length)).toBe(entries)
+    await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/tab=work/)
+    await expect(page.getByRole('tabpanel', { name: /^Team inbox/ })).toBeVisible()
     await page.keyboard.press('ArrowLeft')
+    await expect(page).toHaveURL(/tab=work/)
+    await page.keyboard.press('Enter')
     await expect(page).not.toHaveURL(/tab=work/)
   } finally {
     await admin.post('/api/method/frappe.client.delete', {
@@ -803,7 +840,16 @@ test('Decline hides Accept, and cancelling the reason brings it back', async ({ 
   await expect(panel.getByTestId('accept')).toBeVisible()
 
   await panel.getByTestId('decline').click()
-  await panel.getByTestId('decision-reason').getByRole('textbox').fill('The hours match the project record.')
+  const reasonBox = panel.getByTestId('decision-reason').getByRole('textbox')
+  // A second press with nothing written names the field instead of sending.
+  await panel.getByTestId('decline').click()
+  await expect(reasonBox).toHaveAttribute('aria-invalid', 'true')
+  await expect(reasonBox).toBeFocused()
+  await expect(reasonBox).toHaveAttribute('aria-describedby', 'decision-reason-error')
+  await expect(panel.locator('#decision-reason-error')).toHaveText('Say why before declining this.')
+  await reasonBox.fill('The hours match the project record.')
+  await expect(reasonBox).toHaveAttribute('aria-invalid', 'false')
+  await expect(panel.locator('#decision-reason-error')).toHaveCount(0)
   await panel.getByTestId('decline').click()
   await expect.poll(() => changeStatus(baseURL, change), { timeout: 10000 }).toBe('Declined')
 
@@ -1138,6 +1184,14 @@ test('keyboard triage is off until turned on, then `a` opens the confirm and app
     await page.getByTestId('shortcuts-toggle').click()
     await expect(page.getByTestId('shortcuts-toggle')).toHaveAttribute('aria-checked', 'true')
 
+    // Escape from inside the panel closes it and puts focus back on its button.
+    await page.getByTestId('shortcuts-toggle').focus()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('#approvals-shortcuts')).toHaveCount(0)
+    await expect(page.getByTestId('shortcuts-hint')).toBeFocused()
+    await page.getByTestId('shortcuts-hint').click()
+    await expect(page.locator('#approvals-shortcuts')).toBeVisible()
+
     // On, but focus outside the list: a key is just a key.
     await page.getByRole('heading', { name: 'Approvals', level: 1 }).click()
     await page.keyboard.press('a')
@@ -1259,6 +1313,42 @@ test('Approvals search finds a decision older than the receipt and leaves the ba
     await removeRecord(baseURL, 'Leave Application', waiting)
     await removeRecord(baseURL, 'Leave Application', old)
   }
+})
+
+// A slow answer for "pat" must not land after, or beside, the answer for
+// "patel": the queue asks one question at a time, and the last one asked is
+// the last one answered.
+test('Approvals search: a slow earlier search never answers after the latest one', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'manager', 'this is the manager capability shape')
+  const events: string[] = []
+  await page.route('**/api/method/helixhr.api.get_my_approvals*', async (route) => {
+    const request = route.request()
+    const asked = request.postData()
+      ? request.postDataJSON()?.q
+      : new URL(request.url()).searchParams.get('q')
+    if (asked === 'pat' || asked === 'patel') {
+      events.push(`start ${asked}`)
+      if (asked === 'pat') await new Promise((resolve) => setTimeout(resolve, 1500))
+      const response = await route.fetch()
+      await route.fulfill({ response })
+      events.push(`end ${asked}`)
+      return
+    }
+    await route.continue()
+  })
+  await page.setViewportSize(DESKTOP)
+  await page.goto('/helixhr/approvals?view=queue')
+  const search = page.getByTestId('approvals-search')
+  await search.fill('pat')
+  await expect.poll(() => events).toContain('start pat')
+  await search.fill('patel')
+  await expect(page.getByTestId('approvals-search-hint')).toBeVisible({ timeout: 15000 })
+  await expect
+    .poll(() => events, { timeout: 15000 })
+    .toEqual(['start pat', 'end pat', 'start patel', 'end patel'])
+  await expect(page.getByTestId('approvals-search')).toHaveValue('patel')
 })
 
 // ── Plan 2026-10-31-001 U10 ───────────────────────────────────────────────

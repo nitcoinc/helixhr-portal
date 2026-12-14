@@ -94,7 +94,10 @@ test.describe('Portal Admin', () => {
     await theme.getByRole('radio', { name: 'Custom' }).check({ force: true })
     await page.getByTestId('email-theme-custom-hex').fill('#12')
     await expect(theme.getByText('Use a 6-digit hex code like #0B2545.')).toBeVisible()
-    await expect(theme.getByRole('button', { name: 'Save theme' })).toBeDisabled()
+    // Save stays pressable and sends nothing: it returns to the colour box.
+    await theme.getByRole('button', { name: 'Save theme' }).click()
+    await expect(page.getByTestId('email-theme-custom-hex')).toHaveAttribute('aria-invalid', 'true')
+    await expect(page.getByTestId('email-theme-custom-hex')).toBeFocused()
     await page.getByTestId('email-theme-custom-hex').fill('#F5D76E')
     await expect(frame.locator('div[style*="background:#f5d76e;color:#1f2328"]')).toHaveCount(1)
 
@@ -149,6 +152,35 @@ test.describe('Portal Admin', () => {
     await expect(page.getByTestId('email-theme-status')).toHaveText('Back to the default theme.')
     await page.getByTestId('email-theme').getByRole('button', { name: 'Remove' }).click()
     await expect(page.getByTestId('email-theme-status')).toHaveText('Logo removed.')
+  })
+
+  test('a refused clipboard write says so, leaves the draft alone, and repeats audibly', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: () => Promise.reject(new Error('denied')) },
+        configurable: true,
+      })
+    })
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/helixhr/email-templates?group=messages')
+    const editor = page.getByTestId('email-template-editor')
+    await expect(editor).toBeVisible()
+    const subject = editor.locator('#email-template-subject')
+    const body = editor.locator('#email-template-body')
+    const before = [await subject.inputValue(), await body.inputValue()]
+
+    const status = page.getByTestId('email-template-status')
+    const copy = editor.getByRole('button', { name: /^Copy example / }).first()
+    await copy.click()
+    await expect(status).toContainText("Couldn't copy")
+    const first = await status.textContent()
+    expect([await subject.inputValue(), await body.inputValue()]).toEqual(before)
+
+    // The same words again must still change the region's text.
+    await copy.click()
+    await expect.poll(() => status.textContent()).not.toBe(first)
+    await expect(status).toContainText("Couldn't copy")
+    expect([await subject.inputValue(), await body.inputValue()]).toEqual(before)
   })
 
   // U11 (AI-12, AI-18): a desktop never opens on an empty editor, and the
@@ -293,7 +325,7 @@ test.describe('Portal Admin', () => {
     await page.reload()
     await page.getByTestId('email-template-celebration-birthday').click()
     await expect(page.getByTestId('celebration-form')).toHaveCount(0)
-    await expect(page.getByRole('tabpanel').or(page.locator('.surface-card')).filter({ hasText: '1 selected' })).toBeVisible()
+    await expect(page.getByRole('tabpanel', { name: /^Birthday/ }).filter({ hasText: '1 selected' })).toBeVisible()
 
     await page.getByTestId('celebration-edit').click()
     await expect(page.getByTestId('celebration-form').getByLabel('Subject')).toHaveValue(subject)
@@ -332,7 +364,11 @@ test.describe('Portal Admin', () => {
     await form.getByLabel('Send to').selectOption('Selected people')
     await form.getByRole('button', { name: 'Save' }).click()
 
-    await expect(form.getByRole('alert')).toBeVisible()
+    // The refusal sits under the person picker and the field takes focus.
+    const add = form.getByRole('textbox', { name: 'Add a person' })
+    await expect(add).toHaveAttribute('aria-invalid', 'true')
+    await expect(add).toBeFocused()
+    await expect(form.getByText('Pick at least one employee')).toBeVisible()
     await expect(form).toBeVisible()
   })
 })

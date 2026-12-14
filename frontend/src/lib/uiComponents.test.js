@@ -220,3 +220,48 @@ describe('cn', () => {
     expect(cn('text-ink-gray-8', 'text-2xs')).toBe('text-ink-gray-8 text-2xs')
   })
 })
+
+// frappe-ui's Button renders `:aria-label="label"` after spreading its attrs,
+// so a consumer's `aria-label` is overwritten by `undefined` and never
+// reaches the DOM. The accessible name goes in the `label` prop instead; the
+// slot still draws the visible text.
+const BUTTON_TAG = /<Button\b(?:[^>"']|"[^"]*"|'[^']*')*>/g
+
+/** Buttons in `source` that pass `aria-label`, which frappe-ui drops. */
+function buttonAriaLabels(source) {
+  return (source.match(BUTTON_TAG) || []).filter((tag) => /\s:?aria-label(?=[\s=>/])/.test(tag))
+}
+
+describe('frappe-ui Button names', () => {
+  it('catches aria-label on a Button, plain or bound, on any line', () => {
+    const fixture = [
+      '<Button variant="ghost" aria-label="Edit">Edit</Button>',
+      '<Button',
+      '  variant="ghost"',
+      '  :aria-label="`Edit ${row.title}`"',
+      '  @click="go(a > b)"',
+      '>Edit</Button>',
+    ].join('\n')
+    expect(buttonAriaLabels(fixture)).toHaveLength(2)
+  })
+
+  it('passes the label prop and aria-label on other elements', () => {
+    const fixture = [
+      '<Button variant="ghost" :label="`Edit ${row.title}`">Edit</Button>',
+      '<button type="button" aria-label="Close">x</button>',
+      '<ButtonGroup aria-label="Size" />',
+    ].join('\n')
+    expect(buttonAriaLabels(fixture)).toEqual([])
+  })
+
+  it('finds none in the app', () => {
+    const findings = files(SRC)
+      .filter((file) => file.endsWith('.vue'))
+      .flatMap((file) =>
+        buttonAriaLabels(fs.readFileSync(file, 'utf8')).map(
+          () => `${path.relative(SRC, file)}: <Button aria-label> is dropped; pass the label prop`,
+        ),
+      )
+    expect(findings).toEqual([])
+  })
+})

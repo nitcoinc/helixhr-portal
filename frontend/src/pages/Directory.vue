@@ -8,6 +8,7 @@ import AsyncState from '@/components/AsyncState.vue'
 import Icon from '@/components/Icon.vue'
 import SearchField from '@/components/SearchField.vue'
 import SegmentedChips from '@/components/SegmentedChips.vue'
+import { serialReload } from '@/lib/serialReload'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
 import { useIsDesktop } from '@/lib/useIsDesktop'
 
@@ -29,8 +30,11 @@ const MAX_PAGE = 200
 // palette -- seeds the search, so the first read is already filtered.
 const route = useRoute()
 const seeded = () => (typeof route.query.q === 'string' ? route.query.q.trim().slice(0, 60) : '')
-const query = ref(seeded())
-const search = ref(query.value)
+// The field holds its own text and starts from the seed; `search` is the
+// term last asked for. Text set from this page goes through `searchField`.
+const initialQuery = seeded()
+const search = ref(initialQuery)
+const searchField = ref(null)
 const department = ref(null)
 const pageLimit = ref(PAGE)
 
@@ -41,8 +45,11 @@ const directory = createResource({
     department: department.value || undefined,
     limit: pageLimit.value,
   }),
-  auto: true,
 })
+// Search, chips and Show more all change the question while an answer may
+// still be coming; one fetch at a time keeps the list matching the last one.
+const reloadDirectory = serialReload(() => directory.reload())
+reloadDirectory()
 
 // Typing is not a request per keystroke: the field stays instant and the
 // server hears one question when the person stops typing.
@@ -54,14 +61,13 @@ const debounced = useDebouncedSearch((value) => {
   if (next === search.value) return
   search.value = next
   pageLimit.value = PAGE
-  directory.reload()
+  return reloadDirectory()
 })
-watch(query, debounced.search)
 // Picked again while already on the directory: same page, new query.
 watch(
   () => route.query.q,
   () => {
-    if (seeded()) query.value = seeded()
+    if (seeded()) searchField.value?.setText(seeded())
   },
 )
 
@@ -76,13 +82,13 @@ const moreCount = computed(() => Math.max(0, total.value - rows.value.length))
 
 function showMore() {
   pageLimit.value = Math.min(MAX_PAGE, pageLimit.value + PAGE)
-  directory.reload()
+  reloadDirectory()
 }
 
 function filterByDepartment(value) {
   department.value = value
   pageLimit.value = PAGE
-  directory.reload()
+  reloadDirectory()
 }
 
 /** One run of cards per department, in the order the server sent the people
@@ -137,7 +143,7 @@ function openManager(person) {
   const manager = managerRow(person)
   if (!manager) return
   if (isDesktop.value) {
-    query.value = manager.employee_name
+    searchField.value?.setText(manager.employee_name)
     closePerson()
   } else {
     openName.value = manager.name
@@ -163,10 +169,12 @@ const emptyBody = computed(() =>
     <div class="mb-4 lg:flex lg:flex-row-reverse lg:items-center lg:justify-between lg:gap-6">
       <div class="lg:w-80 lg:shrink-0">
         <SearchField
-          v-model="query"
+          ref="searchField"
+          :model-value="initialQuery"
           label="Search"
           placeholder="Name, employee ID, role, department or email"
           maxlength="60"
+          @update:model-value="debounced.search"
         />
       </div>
       <p class="mt-3 text-sm text-ink-gray-6 lg:mt-0">

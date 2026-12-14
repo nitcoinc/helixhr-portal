@@ -7,6 +7,7 @@ import SegmentedChips from '@/components/SegmentedChips.vue'
 import { call } from '@/lib/api'
 import { listWords, pickerOffer, pickerSearchLimit } from '@/lib/projects'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
+import { useSheetClose } from '@/lib/useSheetClose'
 
 // Plan 2026-10-31-001 U6 (R5-R7). Add several people to a project in one
 // `add_project_members` call: picked from a search, or whole departments.
@@ -45,6 +46,7 @@ const open = computed({
   get: () => props.modelValue,
   set: (value) => emit('update:modelValue', value),
 })
+useSheetClose({ open })
 
 // `get_directory` ignores a query under 2 characters (`_DIRECTORY_QUERY_MIN`)
 // and would return an unfiltered page, which must never read as matches.
@@ -220,6 +222,7 @@ function skippedLine(row) {
   <Dialog
     v-model="open"
     :options="{ title: 'Add people', size: 'lg' }"
+    disable-outside-click-to-close
   >
     <template #body-content>
       <div

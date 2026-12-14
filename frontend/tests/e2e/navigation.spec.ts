@@ -45,6 +45,16 @@ test.describe('desktop side nav', () => {
     await expect(page).toHaveURL(/\/helixhr\/?$/)
   })
 
+  test('the rail names its groups without headings ahead of the page title', async ({
+    page,
+  }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('employee'), 'employee-only scenario')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/helixhr')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect(mainNav(page).getByRole('heading')).toHaveCount(0)
+  })
+
   test('hides Approvals from an employee with no reports (U12)', async ({ page }, testInfo) => {
     test.skip(!testInfo.project.name.startsWith('employee'), 'employee-only scenario')
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -109,6 +119,63 @@ test.describe('phone tab bar', () => {
     await page.getByRole('link', { name: 'Documents' }).click()
     await expect(page).toHaveURL(/\/helixhr\/documents$/)
     await expect(page.getByRole('heading', { level: 1, name: 'Documents' })).toBeVisible()
+  })
+
+  test('Back closes the More sheet instead of leaving it over the previous page', async ({
+    page,
+  }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('employee'), 'employee-only scenario')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/helixhr')
+    await mainNav(page).getByRole('link', { name: 'Timesheet' }).click()
+    await expect(page).toHaveURL(/\/helixhr\/timesheet$/)
+
+    await mainNav(page).getByRole('button', { name: 'More' }).click()
+    await expect(page.getByRole('dialog', { name: 'More' })).toBeVisible()
+    await page.goBack()
+    await expect(page).toHaveURL(/\/helixhr\/?$/)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+
+  test('the current tab carries a shape, not just a colour', async ({ page }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('employee'), 'employee-only scenario')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/helixhr/timesheet')
+    const indicator = mainNav(page).getByTestId('tab-indicator')
+    await expect(indicator).toHaveCount(1)
+    await expect(
+      mainNav(page).getByRole('link', { name: 'Timesheet' }).getByTestId('tab-indicator'),
+    ).toHaveCount(1)
+    await expect(mainNav(page).getByRole('link', { name: 'Leave' }).getByTestId('tab-indicator')).toHaveCount(0)
+
+    // A route behind More lights More, and only More.
+    await page.goto('/helixhr/attendance')
+    await expect(indicator).toHaveCount(1)
+    await expect(mainNav(page).getByRole('button', { name: 'More' }).getByTestId('tab-indicator')).toHaveCount(1)
+  })
+
+  test('the app-bar Notifications link names its unread count', async ({ page }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('employee'), 'employee-only scenario')
+    await page.route('**/api/method/helixhr.api.get_portal_bootstrap*', async (route) => {
+      const response = await route.fetch()
+      const body = await response.json()
+      body.message.unread_notifications = 3
+      await route.fulfill({ response, body: JSON.stringify(body) })
+    })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/helixhr')
+    await expect(page.getByRole('link', { name: 'Notifications, 3 unread' })).toBeVisible()
+  })
+
+  test('the More sheet groups are not landmark regions', async ({ page }, testInfo) => {
+    test.skip(!testInfo.project.name.startsWith('employee'), 'employee-only scenario')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/helixhr')
+    await mainNav(page).getByRole('button', { name: 'More' }).click()
+    const dialog = page.getByRole('dialog', { name: 'More' })
+    await expect(dialog.getByRole('heading', { name: 'My work' })).toBeVisible()
+    await expect(dialog.getByRole('region')).toHaveCount(0)
+    await expect(dialog.getByRole('group', { name: 'My work' })).toBeVisible()
   })
 })
 
@@ -404,8 +471,8 @@ test.describe('grouped navigation (U15)', () => {
     test.skip(testInfo.project.name !== 'employee', 'employee-only scenario')
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/helixhr')
-    await expect(rail(page).getByRole('heading', { name: 'My work' })).toBeVisible()
-    await expect(rail(page).getByRole('heading', { name: 'Pay & policies' })).toBeVisible()
+    await expect(rail(page).getByText('My work', { exact: true })).toBeVisible()
+    await expect(rail(page).getByText('Pay & policies', { exact: true })).toBeVisible()
     await expect(rail(page).getByRole('button', { name: 'HR' })).toHaveCount(0)
     await expect(rail(page).getByRole('button', { name: 'Admin' })).toHaveCount(0)
   })
@@ -534,7 +601,7 @@ test.describe('the shell (U4)', () => {
     if (expected === APPROVER_BAR) {
       // Leave gave up its slot and leads "My work" in More.
       await tabBar(page).getByRole('button', { name: 'More' }).click()
-      const work = page.getByRole('dialog').getByRole('region', { name: 'My work' })
+      const work = page.getByRole('dialog').getByRole('group', { name: 'My work' })
       await expect(work.getByRole('link').first()).toHaveAccessibleName('Leave')
     }
     if (testInfo.project.name === 'hr-user') {

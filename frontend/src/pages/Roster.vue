@@ -28,6 +28,7 @@ import {
 import { opDate } from '@/lib/rosterDraft'
 import { FALLBACK_ERROR, toPlainMessage } from '@/lib/errorMap'
 import { notify } from '@/lib/notify'
+import { serialReload } from '@/lib/serialReload'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
 import { WEEKDAYS } from '@/lib/week'
 
@@ -49,15 +50,14 @@ const weekStart = ref(mondayOf(today()))
 const weekEnd = computed(() => addCalendarDays(weekStart.value, 6))
 
 // HR only: the server pages the rows at 50 with an exact total.
-const search = ref('')
 const query = ref('')
 const start = ref(0)
 
 // Bumped by every draft write (a save starting or landing, a submit). The
 // roster fetch notes it when it starts, so a payload asked for before a
 // write cannot put an older draft back (see the `roster.data` watcher).
-// frappe-ui keeps whichever fetch lands last, so two overlapping fetches can
-// still land out of order; that is the grid's existing behaviour too.
+// frappe-ui keeps whichever fetch lands last, so every fetch goes through
+// `reloadRoster`, which never has two in flight.
 let draftEpoch = 0
 let rosterEpoch = 0
 
@@ -72,13 +72,14 @@ const roster = createResource({
       start: start.value,
     }
   },
-  auto: true,
 })
-watch([weekStart, mode, query, start], () => roster.fetch())
+const reloadRoster = serialReload(() => roster.reload())
+reloadRoster()
+watch([weekStart, mode, query, start], () => reloadRoster())
 
 function setMode(value) {
   if (mode.value === value) return
-  search.value = ''
+  debounced.cancel()
   query.value = ''
   start.value = 0
   mode.value = value
@@ -89,7 +90,6 @@ const debounced = useDebouncedSearch((value) => {
   start.value = 0
   query.value = value.trim()
 })
-watch(search, debounced.search)
 
 const days = computed(() => roster.data?.days || [])
 const serverRows = computed(() => roster.data?.rows || [])
@@ -155,6 +155,13 @@ function offLabel(day, row) {
   if (row.holidays.includes(day.date)) return 'Holiday'
   if (day.is_weekend) return 'Weekend'
   return offDay(row, day.date) ? 'Weekly off' : ''
+}
+
+/** The word a grid cell shows for an off day. A free day with no shift already
+ * reads "Off" in the cell, so "Weekly off" there would only repeat it. */
+function gridOffWord(day, row, cell) {
+  const word = offLabel(day, row)
+  return word === 'Weekly off' && !cell.shift_type ? '' : word
 }
 
 /** HR-21: the phone card's one badge, after the day name -- Weekend, or
@@ -393,7 +400,7 @@ watch(canRequest, (value) => value && recent.fetch(), { immediate: true })
 async function reloadQuietly() {
   refreshing.value = true
   try {
-    await Promise.all([roster.reload(), canRequest.value ? recent.reload() : null])
+    await Promise.all([reloadRoster(), canRequest.value ? recent.reload() : null])
   } catch {
     // AsyncState shows a failed load.
   } finally {
@@ -500,7 +507,7 @@ const refreshing = ref(false)
 async function onChanged() {
   refreshing.value = true
   try {
-    await roster.reload()
+    await reloadRoster()
   } finally {
     refreshing.value = false
   }
@@ -551,7 +558,7 @@ const scopeLine = computed(() => {
     />
 
     <!-- Week navigation, outside the async region like Team's. -->
-    <div class="mb-4 flex items-center gap-2">
+    <div class="mb-4 flex flex-wrap items-center gap-2">
       <button
         class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-outline-gray-2 text-ink-gray-7 hover:bg-surface-gray-2"
         type="button"
@@ -568,7 +575,7 @@ const scopeLine = computed(() => {
       >
         <Icon name="chevronRight" />
       </button>
-      <h2 class="type-section tabular ml-1 min-w-0 truncate text-ink-gray-9">
+      <h2 class="type-section tabular ml-1 min-w-0 flex-1 basis-48 text-ink-gray-9">
         {{ formatDateRange(weekStart, weekEnd) }}
       </h2>
       <button
@@ -594,9 +601,9 @@ const scopeLine = computed(() => {
       class="mb-4 max-w-sm"
     >
       <SearchField
-        v-model="search"
         label="Search"
         placeholder="Name or employee ID"
+        @update:model-value="debounced.search"
       />
     </div>
 
@@ -685,6 +692,14 @@ const scopeLine = computed(() => {
           withdraw it.
         </p>
       </template>
+      <p
+        v-else-if="pendingNames.length"
+        class="mb-3 text-sm text-ink-gray-7"
+        data-testid="roster-pending-note"
+      >
+        A manager has asked to change shifts for {{ pendingNames.join(', ') }}. It is waiting in
+        Approvals.
+      </p>
 
       <!-- Desktop: the week across. Scrolls inside its own container, never
            the page. Table roles so a screen reader can move by row and
@@ -752,7 +767,6 @@ const scopeLine = computed(() => {
                     v-if="row.pending_request"
                     class="mt-0.5 inline-block rounded-full bg-surface-amber-1 px-2 py-0.5 text-xs font-medium text-ink-amber-3"
                     data-testid="roster-pending-pill"
-                    :title="mode === 'team' ? 'Waiting for HR. Nothing new can be proposed until HR decides.' : 'A manager has asked to change these shifts. It is waiting in Approvals.'"
                   >Change pending</span>
                 </span>
               </div>
@@ -796,7 +810,7 @@ const scopeLine = computed(() => {
                   >Off</span>
                   <span
                     v-else-if="row.default_shift"
-                    class="truncate text-xs text-ink-gray-5"
+                    class="truncate text-xs text-ink-gray-6"
                     :title="`Default shift: ${row.default_shift.shift_type}`"
                   >{{ row.default_shift.shift_type }} (default)</span>
                   <span
@@ -804,6 +818,12 @@ const scopeLine = computed(() => {
                     class="text-xs text-ink-gray-5"
                     aria-hidden="true"
                   >—</span>
+                  <!-- The tint alone says nothing to someone who can't see it. -->
+                  <span
+                    v-if="gridOffWord(days[index] || {}, row, cell)"
+                    class="truncate text-xs font-medium text-ink-gray-7"
+                    data-testid="roster-off-word"
+                  >{{ gridOffWord(days[index] || {}, row, cell) }}</span>
                   <span
                     v-if="leaveLabel(row, cell.date)"
                     class="truncate rounded bg-surface-green-2 px-1.5 text-xs font-medium text-ink-green-3"
@@ -882,15 +902,15 @@ const scopeLine = computed(() => {
                 </span>
                 <span
                   v-if="rowOffLabel(day, row)"
-                  class="shrink-0 rounded-full bg-surface-gray-2 px-2 py-0.5 text-xs font-medium text-ink-gray-7"
+                  class="max-w-full rounded-full bg-surface-gray-2 px-2 py-0.5 text-xs font-medium text-ink-gray-7"
                 >{{ rowOffLabel(day, row) }}</span>
                 <span
                   v-if="leaveLabel(row, day.date)"
-                  class="shrink-0 rounded-full bg-surface-green-2 px-2 py-0.5 text-xs font-medium text-ink-green-3"
+                  class="max-w-full rounded-full bg-surface-green-2 px-2 py-0.5 text-xs font-medium text-ink-green-3"
                 >{{ leaveLabel(row, day.date) }}</span>
                 <span
                   v-if="row.pending_request"
-                  class="shrink-0 rounded-full bg-surface-amber-1 px-2 py-0.5 text-xs font-medium text-ink-amber-3"
+                  class="max-w-full rounded-full bg-surface-amber-1 px-2 py-0.5 text-xs font-medium text-ink-amber-3"
                 >Change pending</span>
                 <button
                   v-if="canEdit"
@@ -949,28 +969,28 @@ const scopeLine = computed(() => {
 
       <!-- HR-21: the phone's badges already say "On leave", "Weekend" and
            "Holiday" in words, so the swatches are the grid's (desktop). -->
-      <div
+      <ul
         v-if="!mineEmpty"
         class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-ink-gray-6"
         aria-label="Legend"
       >
         <!-- MH-20: the pastel fills measure ~1.2:1 on paper; each swatch carries
              its own ink edge (>= 3:1), as Attendance's legend does (ED-16). -->
-        <span class="hidden items-center gap-1.5 lg:inline-flex">
+        <li class="hidden items-center gap-1.5 lg:inline-flex">
           <span
             class="h-3 w-6 rounded border bg-surface-green-2 border-[color:var(--ink-green-3)]"
             aria-hidden="true"
           />
           On leave
-        </span>
-        <span class="hidden items-center gap-1.5 lg:inline-flex">
+        </li>
+        <li class="hidden items-center gap-1.5 lg:inline-flex">
           <span
             class="h-3 w-6 rounded border bg-surface-gray-3 border-[color:var(--ink-gray-5)]"
             aria-hidden="true"
           />
           Weekend or holiday
-        </span>
-        <span
+        </li>
+        <li
           v-if="Object.keys(proposals).length"
           class="inline-flex items-center gap-1.5"
         >
@@ -979,9 +999,11 @@ const scopeLine = computed(() => {
             aria-hidden="true"
           />
           Proposed in your draft, not yet approved
-        </span>
-        <span v-if="showsDefault">“(default)” is the shift used when none is assigned.</span>
-      </div>
+        </li>
+        <li v-if="showsDefault">
+          “(default)” is the shift used when none is assigned.
+        </li>
+      </ul>
 
       <!-- MH-17: with the switcher on screen, "Your own shifts" only repeats
            the chip that is on. -->

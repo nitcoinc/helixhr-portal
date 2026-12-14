@@ -21,16 +21,30 @@ const holidays = createResource({
   makeParams: () => ({ year: year.value }),
   auto: true,
 })
-watch(year, () => holidays.fetch())
+// frappe-ui keeps whichever response landed last; the page renders the last
+// payload that names the year on screen.
+const accepted = ref(null)
+watch(
+  () => holidays.data,
+  (data) => {
+    if (data?.year === year.value) accepted.value = data
+  },
+)
+watch(year, () => {
+  accepted.value = null
+  holidays.fetch()
+})
 
-const rows = computed(() => holidays.data?.holidays || [])
+const rows = computed(() => accepted.value?.holidays || [])
+// The list of years does not depend on which year was asked for, and the chips
+// have to stay put (and keep focus) while another year loads.
 const years = computed(() => holidays.data?.years || [year.value])
 const yearOptions = computed(() => years.value.map((value) => ({ value, label: String(value) })))
-const next = computed(() => holidays.data?.next || null)
-const listName = computed(() => holidays.data?.holiday_list || '')
+const next = computed(() => accepted.value?.next || null)
+const listName = computed(() => accepted.value?.holiday_list || '')
 // Only ever false once a response has landed. Before that the region is
 // pending, not unknowable, and AsyncState is showing its skeleton.
-const known = computed(() => !holidays.data || holidays.data.known !== false)
+const known = computed(() => !accepted.value || accepted.value.known !== false)
 const isCurrentYear = computed(() => year.value === Number(today().slice(0, 4)))
 
 // Coming up / Earlier, the same division Leave.vue makes: on a holiday list
@@ -130,6 +144,7 @@ const emptyBody = computed(() =>
     <AsyncState
       section="holidays"
       :resource="holidays"
+      :loading="holidays.loading || (!accepted && !holidays.error)"
       :empty="rows.length === 0"
       :empty-title="emptyTitle"
       :empty-body="emptyBody"

@@ -282,6 +282,7 @@ onBeforeUnmount(() => {
 
   .dialog-overlay[data-dialog='Search'] .dialog-content {
     border-radius: 0 0 16px 16px;
+    padding-top: env(safe-area-inset-top);
     padding-bottom: 0;
   }
 

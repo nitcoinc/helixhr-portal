@@ -55,6 +55,31 @@ let idleTimer = null
 function wantToaster() {
   toasterWanted.value = true
 }
+// The tab bar's pages, fetched once the shell has painted, so a tap on a tab
+// is not a network round trip. Skipped on Data Saver. A failed prefetch is
+// the router's to report when the person actually goes there.
+function warmTabChunks() {
+  if (navigator.connection?.saveData) return
+  for (const item of primaryItems.value) {
+    for (const record of router.resolve(item.to).matched) {
+      const load = record.components?.default
+      if (typeof load === 'function') Promise.resolve(load()).catch(() => {})
+    }
+  }
+}
+// The shell mounts while the page's own data is still on the wire, and on a
+// slow link the prefetch would share that bandwidth and delay the first
+// paint of real content. So it waits well past the first load (measured on
+// the throttled baseline profile: an idle-callback prefetch added 1.2s to LCP).
+const WARM_DELAY_MS = 5000
+let warmTimer = null
+let warmHandle = null
+function warmWhenIdle() {
+  warmTimer = setTimeout(() => {
+    if ('requestIdleCallback' in window) warmHandle = requestIdleCallback(warmTabChunks)
+    else warmTabChunks()
+  }, WARM_DELAY_MS)
+}
 // Keyed on the newest message, not on "any waiting": after a failed load the
 // queue is still non-empty, and the next message must try again.
 watch(
@@ -134,25 +159,15 @@ watch(paletteOpen, (isOpen) => {
   })
 })
 
-function isEditable(element) {
-  return (
-    !!element &&
-    (element.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName))
-  )
-}
-
-/** ⌘K / Ctrl-K, or `/` outside a text field. Neither while any dialog is
- * open -- a sheet's own keys win. Ctrl-K inside a rich-text editor is the
- * editor's (a link). */
+/** ⌘K / Ctrl-K. Not while any dialog is open -- a sheet's own keys win --
+ * and not inside a rich-text editor, where Ctrl-K is the editor's (a link).
+ * There is no bare-key shortcut: a single character cannot be turned off,
+ * and the palette is one button away. */
 function onPaletteShortcut(event) {
   if (event.defaultPrevented || event.isComposing || event.repeat) return
   const chord =
     (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key?.toLowerCase() === 'k'
-  const slash = event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey
-  if (!chord && !slash) return
-  if (anyDialogOpen()) return
-  const target = event.target
-  if (slash ? isEditable(target) : target?.isContentEditable) return
+  if (!chord || anyDialogOpen() || event.target?.isContentEditable) return
   event.preventDefault()
   openPalette()
 }
@@ -284,6 +299,9 @@ const moreIsActive = computed(() => moreItems.value.some(isActive))
 function closeMore() {
   showMore.value = false
 }
+// Back, a link inside the sheet, or a palette jump: whichever way the route
+// changed, the sheet must not stay open over the new page.
+watch(() => route.fullPath, closeMore)
 
 onMounted(() => {
   window.addEventListener('keydown', onPaletteShortcut)
@@ -299,6 +317,7 @@ onMounted(() => {
     if ('requestIdleCallback' in window) idleHandle = requestIdleCallback(wantToaster, { timeout: 3000 })
     else idleTimer = setTimeout(wantToaster, 1500)
   }
+  warmWhenIdle()
 })
 onUnmounted(() => {
   window.removeEventListener('keydown', onPaletteShortcut)
@@ -307,11 +326,13 @@ onUnmounted(() => {
   unwatchDialogs()
   if (idleHandle !== null) cancelIdleCallback(idleHandle)
   clearTimeout(idleTimer)
+  clearTimeout(warmTimer)
+  if (warmHandle !== null) cancelIdleCallback(warmHandle)
 })
 </script>
 
 <template>
-  <div class="min-h-screen bg-surface-gray-1 lg:flex">
+  <div class="min-h-dvh bg-surface-gray-1 lg:flex">
     <!-- R10 (WCAG 2.4.1): the first focusable element on every page. -->
     <a
       href="#main"
@@ -374,7 +395,7 @@ onUnmounted(() => {
             type="button"
             class="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-white/25 px-2 text-blue-100 hover:bg-white/10 hover:text-white"
             aria-label="Find a page, person or request"
-            aria-keyshortcuts="Control+K Meta+K /"
+            aria-keyshortcuts="Control+K Meta+K"
             :title="`Search (${paletteHint})`"
             data-testid="palette-trigger"
             @click="openPalette($event.currentTarget)"
@@ -385,13 +406,13 @@ onUnmounted(() => {
             />
             <kbd
               aria-hidden="true"
-              class="font-sans text-[11px] font-medium text-blue-200"
+              class="font-sans text-[0.6875rem] font-medium text-blue-200"
             >{{ paletteHint }}</kbd>
           </button>
         </div>
 
         <nav
-          class="mt-3 flex-1 overflow-y-auto px-3"
+          class="mt-3 flex-1 overflow-y-auto overscroll-contain px-3"
           aria-label="Main"
         >
           <div
@@ -411,18 +432,17 @@ onUnmounted(() => {
               class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-3 py-1 text-xs font-semibold uppercase tracking-wide text-blue-200 hover:bg-white/10 hover:text-white"
               :aria-expanded="isOpen(group)"
               :aria-controls="`nav-group-${group.id}`"
-              :title="isOpen(group) ? `Hide ${group.label}` : `Show ${group.items.map((item) => item.label).join(', ')}`"
               data-testid="nav-group-toggle"
               @click="toggleGroup(group)"
             >
               <span class="flex items-center gap-2">
                 {{ group.label }}
                 <!-- Visual only: the accessible name stays the group's own
-                     word, and the tooltip already lists what is inside. -->
+                     word, and opening the group lists what is inside. -->
                 <span
                   v-if="!isOpen(group) && groupAttention(group)"
                   aria-hidden="true"
-                  class="rounded-full bg-signal px-1.5 text-[11px] font-bold normal-case tracking-normal text-field"
+                  class="rounded-full bg-signal px-1.5 text-[0.6875rem] font-bold normal-case tracking-normal text-field"
                 >
                   <span class="tabular">{{ groupAttention(group) }}</span>
                 </span>
@@ -437,12 +457,12 @@ onUnmounted(() => {
                 />
               </span>
             </button>
-            <h2
+            <p
               v-else-if="group.label"
               class="px-3 py-1 text-xs font-semibold uppercase tracking-wide text-blue-200"
             >
               {{ group.label }}
-            </h2>
+            </p>
             <div
               v-show="isOpen(group)"
               :id="`nav-group-${group.id}`"
@@ -502,22 +522,22 @@ onUnmounted(() => {
           href="https://nitcoinc.ai"
           target="_blank"
           rel="noopener noreferrer"
-          class="block px-5 pb-3 pt-1 text-xs text-blue-200/70 hover:text-blue-100"
+          class="block px-5 pb-3 pt-1 text-xs text-blue-200 hover:text-blue-100"
         >
           Powered by Nitco Inc
         </a>
       </aside>
     </div>
 
-    <!-- min-h-screen on the phone: the outer wrapper is only a flex
+    <!-- min-h-dvh on the phone: the outer wrapper is only a flex
          container at `lg:`, so below that this column has no height for
          `main` to fill, and a page shorter than the viewport leaves its
          action bar floating mid-screen. -->
-    <div class="flex min-h-screen min-w-0 flex-1 flex-col lg:min-h-0">
+    <div class="flex min-h-dvh min-w-0 flex-1 flex-col lg:min-h-0">
       <!-- Phone/tablet app bar. The desktop identity and notification
            count live in the sidebar instead, so this is hidden there. -->
       <header
-        class="sticky top-0 z-10 flex items-center justify-between bg-field px-4 py-2.5 lg:hidden"
+        class="sticky top-0 z-10 flex flex-wrap items-center justify-between bg-field pb-2.5 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(0.625rem,env(safe-area-inset-top))] lg:hidden"
       >
         <router-link
           to="/"
@@ -551,12 +571,13 @@ onUnmounted(() => {
           v-if="!deskOnly"
           to="/notifications"
           class="relative flex h-11 w-11 cursor-pointer items-center justify-center rounded-full text-blue-100 hover:bg-white/10"
-          aria-label="Notifications"
+          :aria-label="unread > 0 ? `Notifications, ${unreadLabel} unread` : 'Notifications'"
         >
           <Icon name="notifications" />
           <span
             v-if="unread > 0"
-            class="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-signal px-1 text-[10px] font-bold text-field"
+            aria-hidden="true"
+            class="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-signal px-1 text-[0.625rem] font-bold text-field"
           >
             <span class="tabular">{{ unreadLabel }}</span>
           </span>
@@ -571,16 +592,19 @@ onUnmounted(() => {
         id="main"
         ref="mainEl"
         tabindex="-1"
-        class="mx-auto w-full max-w-5xl flex-1 px-4 pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] focus:outline-none sm:px-6 lg:pb-10"
+        class="mx-auto w-full max-w-5xl flex-1 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] focus:outline-none sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] lg:pb-10"
       >
         <slot />
       </main>
     </div>
 
     <!-- Phone/tablet bottom tab bar. `data-toast-clear`: toasts stack above
-         it (Toaster.vue). -->
+         it (Toaster.vue). The five labels share the width, so their size is
+         capped (`min(rem, 12px)`) the way native tab bars cap theirs: a
+         larger text size would push "Timesheet" past its cell and the bar
+         past the screen. More lists every page at the full text size. -->
     <nav
-      class="fixed inset-x-0 bottom-0 z-10 flex bg-field pb-[env(safe-area-inset-bottom)] lg:hidden"
+      class="fixed inset-x-0 bottom-0 z-10 flex bg-field pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] lg:hidden"
       aria-label="Main"
       data-toast-clear
     >
@@ -593,15 +617,23 @@ onUnmounted(() => {
         :key="item.to"
         :to="navTarget(item)"
         :aria-current="isActive(item) ? 'page' : undefined"
-        class="flex min-h-[56px] flex-1 cursor-pointer flex-col items-center justify-center gap-1 text-[11px] font-medium"
+        class="relative flex min-h-[56px] min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-1 text-[length:min(0.6875rem,12px)] font-medium active:bg-white/10"
         :class="isActive(item) ? 'text-signal' : 'text-blue-200'"
       >
+        <!-- A border, not a fill: it survives forced colours, and the
+             state is not carried by colour alone. -->
+        <span
+          v-if="isActive(item)"
+          aria-hidden="true"
+          class="absolute inset-x-3 top-0 border-t-2 border-signal"
+          data-testid="tab-indicator"
+        />
         <span class="relative">
           <Icon :name="item.icon" />
           <span
             v-if="item.badge === 'approvals' && badgeFor(item)"
             aria-hidden="true"
-            class="absolute -right-3 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-signal px-1 text-[10px] font-bold text-field"
+            class="absolute -right-3 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-signal px-1 text-[0.625rem] font-bold text-field"
             data-testid="tab-badge-approvals"
           >
             <span class="tabular">{{ badgeFor(item) }}</span>
@@ -611,19 +643,25 @@ onUnmounted(() => {
       </router-link>
       <button
         ref="moreTab"
-        class="flex min-h-[56px] flex-1 cursor-pointer flex-col items-center justify-center gap-1 text-[11px] font-medium"
+        class="relative flex min-h-[56px] min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-1 text-[length:min(0.6875rem,12px)] font-medium active:bg-white/10"
         :class="moreIsActive ? 'text-signal' : 'text-blue-200'"
         :aria-current="moreIsActive ? 'page' : undefined"
         :aria-expanded="showMore"
         aria-haspopup="dialog"
         @click="showMore = true"
       >
+        <span
+          v-if="moreIsActive"
+          aria-hidden="true"
+          class="absolute inset-x-3 top-0 border-t-2 border-signal"
+          data-testid="tab-indicator"
+        />
         <span class="relative">
           <Icon name="more" />
           <span
             v-if="moreBadge"
             aria-hidden="true"
-            class="absolute -right-3 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-signal px-1 text-[10px] font-bold text-field"
+            class="absolute -right-3 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-signal px-1 text-[0.625rem] font-bold text-field"
             data-testid="tab-badge-more"
           >
             <span class="tabular">{{ moreBadge }}</span>
@@ -642,7 +680,7 @@ onUnmounted(() => {
           <!-- U5: search from More closes More first, then opens the palette. -->
           <button
             type="button"
-            class="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-ink-gray-7 hover:bg-surface-gray-2"
+            class="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-ink-gray-7 hover:bg-surface-gray-2 active:bg-surface-gray-3"
             data-testid="more-search"
             @click="searchFromMore"
           >
@@ -650,9 +688,10 @@ onUnmounted(() => {
             <span class="flex-1 text-left">Search</span>
           </button>
           <!-- R9: same groups as the rail, always open, no collapse control. -->
-          <section
+          <div
             v-for="group in moreGroups"
             :key="group.id"
+            :role="group.label ? 'group' : undefined"
             :aria-labelledby="group.label ? `more-group-${group.id}` : undefined"
             class="space-y-0.5"
             :class="group.label || group.id === 'bottom' ? 'pt-2' : ''"
@@ -673,7 +712,7 @@ onUnmounted(() => {
               :class="
                 isActive(item)
                   ? 'bg-surface-gray-2 text-ink-gray-9'
-                  : 'text-ink-gray-7 hover:bg-surface-gray-2'
+                  : 'text-ink-gray-7 hover:bg-surface-gray-2 active:bg-surface-gray-3'
               "
               @click="closeMore"
             >
@@ -691,20 +730,20 @@ onUnmounted(() => {
                 size="h-4 w-4"
               />
             </router-link>
-          </section>
+          </div>
           <!-- R10: the same Ask HR as the rail's footer, in the same place
                on every page's More sheet. -->
           <router-link
             v-if="askHr"
             :to="askHr"
-            class="mt-2 flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-ink-gray-7 hover:bg-surface-gray-2"
+            class="mt-2 flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-ink-gray-7 hover:bg-surface-gray-2 active:bg-surface-gray-3"
             @click="closeMore"
           >
             <Icon name="askHr" />
             <span class="flex-1">Ask HR</span>
           </router-link>
           <button
-            class="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-ink-gray-6 hover:bg-surface-gray-2"
+            class="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium text-ink-gray-6 hover:bg-surface-gray-2 active:bg-surface-gray-3"
             @click="signOut"
           >
             <Icon name="signOut" />

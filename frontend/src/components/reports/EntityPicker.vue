@@ -1,6 +1,7 @@
 <script setup>
-import { computed, ref, useId, watch } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { call } from '@/lib/api'
+import { isSubmitEnter } from '@/lib/keys'
 import { useDebouncedSearch } from '@/lib/useDebouncedSearch'
 
 // Plan 2026-10-04-001 U3 (resolved decision 14): one scoped, single-select
@@ -75,6 +76,16 @@ const {
   error,
 } = useDebouncedSearch(async () => (await fetchOptions({ query: needle() })) || [], { initial: [] })
 const failed = computed(() => !!error.value)
+// Only real options go in the listbox; loading, failure and "no matches" are
+// the status line's.
+const listed = computed(() => (loading.value || failed.value ? [] : options.value))
+const statusText = computed(() => {
+  if (!open.value) return ''
+  if (loading.value) return 'Loading…'
+  if (failed.value) return "Search didn't load. Keep typing to try again."
+  if (!options.value.length) return 'No matches'
+  return needle() ? '' : 'Showing active only — type to search completed'
+})
 // A failed search offers nothing to arrow onto, not the last answer.
 watch(error, (value) => value && (options.value = []))
 
@@ -105,15 +116,27 @@ function clear() {
   emit('update:modelValue', '')
 }
 
+// Browsers do not scroll to an `aria-activedescendant`, so the highlighted
+// option is brought into the list's box by hand.
+function revealActive() {
+  nextTick(() => document.getElementById(`${listId}-${active.value}`)?.scrollIntoView({ block: 'nearest' }))
+}
+
 function onKeydown(event) {
   if (event.key === 'ArrowDown') {
     event.preventDefault()
     open.value = true
-    if (options.value.length) active.value = (active.value + 1) % options.value.length
+    if (options.value.length) {
+      active.value = (active.value + 1) % options.value.length
+      revealActive()
+    }
   } else if (event.key === 'ArrowUp') {
     event.preventDefault()
-    if (options.value.length) active.value = (active.value - 1 + options.value.length) % options.value.length
-  } else if (event.key === 'Enter' && open.value && active.value >= 0) {
+    if (options.value.length) {
+      active.value = (active.value - 1 + options.value.length) % options.value.length
+      revealActive()
+    }
+  } else if (isSubmitEnter(event) && open.value && active.value >= 0) {
     event.preventDefault()
     pick(options.value[active.value])
   } else if (event.key === 'Escape') {
@@ -164,51 +187,38 @@ function onBlur() {
         &times;
       </button>
     </div>
-    <ul
-      v-show="open"
-      :id="listId"
-      role="listbox"
-      :aria-label="filter.label"
-      class="surface-card elev-2 absolute z-20 mt-1 max-h-72 w-full min-w-[16rem] overflow-y-auto p-1"
-    >
-      <li
-        v-if="loading"
-        class="px-3 py-2 text-sm text-ink-gray-5"
+    <!-- The status line stays mounted so a screen reader hears it change; the
+         wrapper is only visually hidden while the picker is closed. -->
+    <div :class="open ? 'surface-card elev-2 absolute z-20 mt-1 w-full min-w-[16rem]' : 'sr-only'">
+      <ul
+        v-show="open && listed.length"
+        :id="listId"
+        role="listbox"
+        :aria-label="filter.label"
+        class="max-h-72 overflow-y-auto p-1"
       >
-        Loading…
-      </li>
-      <li
-        v-else-if="failed"
-        class="px-3 py-2 text-sm text-ink-gray-5"
+        <li
+          v-for="(option, index) in listed"
+          :id="`${listId}-${index}`"
+          :key="option.value"
+          role="option"
+          :aria-selected="option.value === modelValue ? 'true' : 'false'"
+          class="cursor-pointer rounded px-3 py-2 text-sm"
+          :class="index === active ? 'bg-surface-gray-2' : ''"
+          @mousedown.prevent="pick(option)"
+          @mouseenter="active = index"
+        >
+          <span class="block text-ink-gray-9">{{ option.label }}</span>
+          <span class="block text-xs text-ink-gray-5">{{ option.value }}<template v-if="option.description"> · {{ option.description }}</template></span>
+        </li>
+      </ul>
+      <p
+        role="status"
+        class="text-sm text-ink-gray-5"
+        :class="statusText ? ['px-3 py-2', listed.length ? 'border-t border-outline-gray-1' : ''] : ''"
       >
-        Search didn't load. Keep typing to try again.
-      </li>
-      <li
-        v-else-if="!options.length"
-        class="px-3 py-2 text-sm text-ink-gray-5"
-      >
-        No matches
-      </li>
-      <li
-        v-for="(option, index) in loading || failed ? [] : options"
-        :id="`${listId}-${index}`"
-        :key="option.value"
-        role="option"
-        :aria-selected="option.value === modelValue ? 'true' : 'false'"
-        class="cursor-pointer rounded px-3 py-2 text-sm"
-        :class="index === active ? 'bg-surface-gray-2' : ''"
-        @mousedown.prevent="pick(option)"
-        @mouseenter="active = index"
-      >
-        <span class="block text-ink-gray-9">{{ option.label }}</span>
-        <span class="block text-xs text-ink-gray-5">{{ option.value }}<template v-if="option.description"> · {{ option.description }}</template></span>
-      </li>
-      <li
-        v-if="!loading && !failed && !needle()"
-        class="border-t border-outline-gray-1 px-3 py-2 text-xs text-ink-gray-5"
-      >
-        Showing active only — type to search completed
-      </li>
-    </ul>
+        {{ statusText }}
+      </p>
+    </div>
   </div>
 </template>

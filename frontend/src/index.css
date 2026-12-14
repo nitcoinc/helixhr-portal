@@ -159,6 +159,75 @@ html {
   input:not([type='checkbox']):not([type='radio']):not([type='hidden']) {
     min-height: 44px !important;
   }
+
+  /* iOS Safari zooms the page when a focused control's text is under 16px,
+     and frappe-ui's inputs are 13-14px. `max()` keeps any control that is
+     already larger. `!important` for the same reason as the height above. */
+  select,
+  textarea,
+  input:not([type='checkbox']):not([type='radio']):not([type='hidden']) {
+    font-size: max(1rem, 1em) !important;
+  }
+}
+
+/*
+ * Form field edges. frappe-ui's subtle inputs draw their border in the same
+ * colour as their fill, and the raw inputs use outline-gray-2: 1.1-1.4:1
+ * against a card or the paper, where the edge is the only thing that says a
+ * field is there. ink-gray-4 is 5.46 on white and 4.63 on paper. Element
+ * selectors with two `:not()` outrank the utility classes that set the old
+ * colour; `border-0` controls (ghost, palette search) are unaffected because
+ * they have no width to colour.
+ */
+input:not([type='checkbox']):not([type='radio']),
+select,
+textarea {
+  border-color: var(--ink-gray-4);
+}
+
+/* frappe-ui puts `placeholder-ink-gray-4` on its subtle controls, which sit on
+   surface-gray-2 (4.23:1) and, hovered, surface-gray-3 (3.71:1). gray-6 is
+   6.66 and 5.83 there. */
+[class*='placeholder-ink-gray-4']::placeholder {
+  color: var(--ink-gray-6);
+}
+
+/* A message box grows with what is typed where the browser can size it; the
+   rest keep their `rows` and the resize handle. */
+@supports (field-sizing: content) {
+  textarea {
+    field-sizing: content;
+    min-block-size: 5lh;
+    max-block-size: 50dvh;
+  }
+}
+
+/* A control that is busy or not yet allowed stays focusable and pressable
+   (`aria-disabled`, never `disabled`, so focus and the reason survive); its
+   handler ignores the press. `:where()` keeps utility classes able to refine it. */
+:where(button)[aria-disabled='true'] {
+  opacity: 0.6;
+}
+
+/* A focused or linked element scrolls to the viewport edge by default, where
+   the sticky header, the fixed tab bar and a sticky action bar can cover it
+   (WCAG 2.4.11). The offsets are those bars' heights, with a little over for
+   WebKit, which stops its focus scroll short of the padding. */
+@media (max-width: 1023px) {
+  html {
+    scroll-padding-top: 4rem;
+    scroll-padding-bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  html:has(.action-bar) {
+    scroll-padding-bottom: calc(9rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (min-width: 1024px) {
+  html:has(.action-bar) {
+    scroll-padding-bottom: 4.5rem;
+  }
 }
 
 button,
@@ -179,9 +248,27 @@ a,
  * actually lives. Dark on paper, signal yellow on the field.
  */
 :focus-visible {
-  outline: 3px solid #1a1714; /* 14.92 on paper */
+  outline: 3px solid var(--ink-gray-9); /* 14.92 on paper */
   outline-offset: 2px;
+}
+
+/* The 2px corner is a fallback for square controls. It has no specificity so
+   a component's own radius (a pill chip, a rounded row) wins and the control
+   keeps its shape while focused. */
+:where(:focus-visible) {
   border-radius: 2px;
+}
+
+/* frappe-ui puts `focus:outline-none` on every Button and Dialog close. That
+   class is two selectors strong and would beat the ring above, leaving only
+   its own box-shadow ring, which is 1.43:1 on paper. Tailwind emits its
+   `focus:` utilities after this file's rules, so winning takes more
+   specificity, not a later position: the `:not()` supplies it. A
+   `tabindex="-1"` element is a focus target for scripts (the main region, a
+   heading after a route change), not a control, so it stays quiet. */
+.focus\:outline-none:not([tabindex='-1']):focus-visible {
+  outline: 3px solid var(--ink-gray-9);
+  outline-offset: 2px;
 }
 
 /* Inside the field the dark ring disappears (1.32), so focus switches to the
@@ -190,19 +277,25 @@ a,
    which overrode the halo a single combined ring depended on. */
 .bg-field :focus-visible,
 .bg-field-deep :focus-visible,
-.surface-field :focus-visible {
-  outline-color: #ffd24a;
+.surface-field :focus-visible,
+.bg-field .focus\:outline-none:not([tabindex='-1']):focus-visible,
+.bg-field-deep .focus\:outline-none:not([tabindex='-1']):focus-visible,
+.surface-field .focus\:outline-none:not([tabindex='-1']):focus-visible {
+  outline-color: var(--signal);
 }
 
 ::selection {
-  background-color: #d6e7e0;
-  color: #1a1714; /* 13.91 */
+  background-color: var(--surface-blue-2);
+  color: var(--ink-gray-9); /* 13.91 */
 }
 
+/* The two palette values that have no semantic variable of their own. */
 :root {
-  accent-color: #14523f;
-  caret-color: #14523f;
-  scrollbar-color: #cfc4b8 transparent;
+  --signal: #ffd24a;
+  --field: #143d33;
+  accent-color: var(--ink-blue-link);
+  caret-color: var(--ink-blue-link);
+  scrollbar-color: var(--outline-gray-3) transparent;
   scrollbar-width: thin;
 }
 
@@ -232,10 +325,12 @@ a,
 
 /* Interactive surfaces rise slightly on hover; the transition is already
    declared globally for box-shadow above. */
-.elev-1:hover {
-  box-shadow:
-    0 2px 4px rgb(60 40 20 / 0.06),
-    0 6px 14px -3px rgb(60 40 20 / 0.15);
+@media (hover: hover) {
+  .elev-1:hover {
+    box-shadow:
+      0 2px 4px rgb(60 40 20 / 0.06),
+      0 6px 14px -3px rgb(60 40 20 / 0.15);
+  }
 }
 
 /*
@@ -273,7 +368,7 @@ a,
  */
 .surface-field {
   border-radius: 12px;
-  background-color: #143d33;
+  background-color: var(--field);
   color: #fff;
 }
 
@@ -312,18 +407,20 @@ a,
 
 .decision-tone.decision-tone--return:not(:disabled) {
   color: #7a4f00; /* 6.23 */
-  background-color: #fdefc9;
+  background-color: var(--surface-amber-1);
   border: 1px solid #a87612;
 }
 
 .decision-tone.decision-tone--final:not(:disabled) {
-  color: #a8351a; /* 5.28 */
-  background-color: #f6e2dc;
+  color: var(--ink-red-4); /* 5.28 */
+  background-color: var(--surface-red-2);
   border: 1px solid #c46a52;
 }
 
-.decision-tone:not(:disabled):hover {
-  filter: brightness(0.96);
+@media (hover: hover) {
+  .decision-tone:not(:disabled):hover {
+    filter: brightness(0.96);
+  }
 }
 
 /*
@@ -335,21 +432,24 @@ a,
  * body and small are the inherited defaults, and `.tabular` already exists.
  */
 .type-display {
-  font-size: 40px;
+  text-wrap: balance;
+  font-size: 2.5rem;
   font-weight: 800;
   letter-spacing: -0.03em;
   line-height: 1.05;
 }
 
 .type-page-title {
-  font-size: 26px;
+  text-wrap: balance;
+  font-size: 1.625rem;
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.15;
 }
 
 .type-section {
-  font-size: 18px;
+  text-wrap: balance;
+  font-size: 1.125rem;
   font-weight: 700;
   line-height: 1.3;
 }
@@ -362,7 +462,7 @@ a,
  * lighter clears AA at 11px.
  */
 .label {
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: 0.1em;
@@ -390,15 +490,15 @@ a,
 }
 
 .date-tile > .date-tile-month {
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--ink-gray-4);
+  color: var(--ink-gray-6); /* 6.66 on the tile; gray-4 is 4.23 */
 }
 
 .date-tile > .date-tile-day {
-  font-size: 22px;
+  font-size: 1.375rem;
   font-weight: 700;
   line-height: 1.1;
   color: var(--ink-gray-9);
@@ -439,6 +539,7 @@ a,
     max-width: 100%;
     max-height: 92dvh;
     overflow-y: auto;
+    overscroll-behavior: contain;
     border-radius: 16px 16px 0 0;
     /* Clears the home indicator on a notched phone. The tab bar is behind
        the overlay, so only the inset has to be cleared. */
@@ -520,21 +621,32 @@ main:has(.action-bar) .action-bar {
   }
 }
 
+/*
+ * Reduced motion, decided per case rather than with a blanket 0.01ms rule.
+ * That rule froze every spinner after one frame, which stops saying "working",
+ * and removed colour changes that are not motion at all. Colour transitions
+ * stay. A spinner slows down instead of stopping. Skeleton pulses and the
+ * sheet's scale-in, which are movement, are switched off, and a rotating
+ * chevron (the `transition-transform` ones) snaps.
+ */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+  .animate-spin {
+    animation-duration: 6s;
   }
 
-  /* The blanket rule above would freeze a pulsing skeleton at whatever
-     opacity its single iteration lands on. Pin it to a legible resting tint
-     so "this is still loading" survives without the animation. */
+  .transition-transform {
+    transition-property: none;
+  }
+
+  .dialog-overlay .dialog-content[data-state] {
+    animation: none;
+  }
+
+  /* Pinned to a legible resting tint so "this is still loading" survives
+     without the pulse. */
   .animate-pulse {
+    animation: none;
     opacity: 1 !important;
-    background-color: #e7e0d8 !important; /* warm, matches surface-gray-2 */
+    background-color: var(--surface-gray-2) !important;
   }
 }

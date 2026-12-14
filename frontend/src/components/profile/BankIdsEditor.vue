@@ -2,7 +2,8 @@
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { Button } from 'frappe-ui'
 import { submitProfileChanges } from '@/lib/api'
-import { formatProfileValue, spokenValue } from '@/lib/profileCorrection'
+import { formatProfileValue } from '@/lib/profileCorrection'
+import MaskedValue from '@/components/MaskedValue.vue'
 import {
   entryErrors,
   initialForm,
@@ -39,6 +40,11 @@ const GROUP_LABELS = {
   passport: 'Passport',
   insurance: 'Health insurance',
 }
+// Keyboard hints for the identifiers: a number pad where the value is digits,
+// capitals where it is a code. Autocorrect is off for all of them.
+const NUMERIC_FIELDS = new Set(['bank_ac_no', 'micr_code'])
+const CODE_FIELDS = new Set(['ifsc_code', 'pan_number', 'iban', 'passport_number'])
+
 const PROOF_ACCEPT = '.pdf,.png,.jpg,.jpeg,.docx,.xlsx'
 
 const editable = computed(() => props.fields.filter((field) => field.change))
@@ -79,15 +85,27 @@ const needsPassword = computed(
 const ROUTE_LABEL = { fill: 'Fills in now', hr: 'Goes to HR', both: 'Part goes to HR' }
 const needsProof = computed(() => routeValues.value.some((to) => to === 'hr' || to === 'both'))
 const labelOf = (name) => props.fields.find((field) => field.fieldname === name)?.label || name
-const canSend = computed(
-  () =>
-    staged.value.length > 0 &&
-    !Object.keys(mismatches.value).length &&
-    !Object.keys(missing.value).length &&
-    (!needsPassword.value || !!password.value) &&
-    (!needsProof.value || !!proof.value) &&
-    !sending.value,
-)
+
+// What Send finds wrong before anything goes out. The live messages (a
+// mismatch once both boxes have text, a first fill's missing core fields) are
+// already on screen; this puts the rest under their fields and moves focus.
+function localErrors() {
+  const out = []
+  if (!staged.value.length) out.push({ message: 'Nothing has changed yet. Change a detail, then send.' })
+  for (const [field, message] of Object.entries(mismatches.value)) {
+    if (!form[field]?.confirm) out.push({ field, message })
+  }
+  if (needsPassword.value && !password.value) {
+    out.push({ field: 'password', message: 'Enter your password to fill these details in.' })
+  }
+  if (needsProof.value && !proof.value) out.push({ field: 'file', message: 'Add proof of the change.' })
+  return out
+}
+
+/** Typing, choosing or picking is fixing it: that field's message goes. */
+function clearField(name) {
+  delete errors.value.fields[name]
+}
 
 function fieldErrors(name) {
   const messages = [...(errors.value.fields[name] || [])]
@@ -109,7 +127,14 @@ function hint(field) {
 }
 
 async function send() {
-  if (!canSend.value) return
+  if (sending.value) return
+  const local = localErrors()
+  if (local.length || Object.keys(mismatches.value).length || Object.keys(missing.value).length) {
+    errors.value = placeErrors(local, [...editable.value.map((f) => f.fieldname), 'password', 'file'])
+    await nextTick()
+    root.value?.querySelector('[aria-invalid="true"], [data-error]')?.focus()
+    return
+  }
   sending.value = true
   errors.value = placeErrors([])
   try {
@@ -151,6 +176,7 @@ async function send() {
 
 function onProof(event) {
   proof.value = event.target.files?.[0] || null
+  clearField('file')
 }
 
 onMounted(() => {
@@ -227,8 +253,8 @@ onMounted(() => {
         :key="message"
         class="mb-2 text-sm text-ink-red-4"
         :role="errors.groups[run.group]?.includes(message) ? 'alert' : undefined"
-        :tabindex="errors.groups[run.group]?.includes(message) ? -1 : undefined"
-        :data-error="errors.groups[run.group]?.includes(message) ? '' : undefined"
+        tabindex="-1"
+        data-error
         :data-testid="`bank-edit-group-error-${run.group}`"
       >
         {{ message }}
@@ -244,10 +270,10 @@ onMounted(() => {
           <template v-if="locked.has(field.fieldname)">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="text-sm text-ink-gray-6">{{ field.label }}</span>
-              <span
+              <MaskedValue
                 class="text-ink-gray-9"
-                :aria-label="field.masked ? spokenValue(formatProfileValue(field.value)) : undefined"
-              >{{ formatProfileValue(field.value) }}</span>
+                :value="formatProfileValue(field.value)"
+              />
             </div>
             <p
               class="text-sm text-ink-gray-6"
@@ -269,6 +295,7 @@ onMounted(() => {
               class="min-h-11 w-full cursor-pointer rounded-md border border-outline-gray-2 bg-surface-white px-2.5 py-1.5 text-ink-gray-9 focus:border-outline-gray-4"
               :aria-invalid="!!fieldErrors(field.fieldname).length"
               :aria-describedby="describedBy(field)"
+              @change="clearField(field.fieldname)"
             >
               <option value="">
                 Choose…
@@ -288,18 +315,22 @@ onMounted(() => {
               :type="field.change.type === 'Date' ? 'date' : 'text'"
               class="min-h-11 w-full rounded-md border border-outline-gray-2 bg-surface-white px-2.5 py-1.5 text-ink-gray-9 focus:border-outline-gray-4"
               autocomplete="off"
+              autocorrect="off"
               spellcheck="false"
+              :inputmode="NUMERIC_FIELDS.has(field.fieldname) ? 'numeric' : undefined"
+              :autocapitalize="CODE_FIELDS.has(field.fieldname) ? 'characters' : undefined"
               maxlength="140"
               :placeholder="field.masked ? (field.value ? 'Type a new value to change it' : 'Type it in') : undefined"
               :aria-invalid="!!fieldErrors(field.fieldname).length"
               :aria-describedby="describedBy(field, hint(field) ? `bank-edit-${field.fieldname}-hint` : '')"
+              @input="clearField(field.fieldname)"
             >
             <p
               v-if="hint(field)"
               :id="`bank-edit-${field.fieldname}-hint`"
               class="text-sm text-ink-gray-5"
             >
-              On file: <span :aria-label="spokenValue(field.value)">{{ field.value }}</span>
+              On file: <MaskedValue :value="field.value" />
             </p>
             <div v-if="field.masked && form[field.fieldname].value">
               <label
@@ -317,6 +348,7 @@ onMounted(() => {
                 :aria-invalid="!!fieldErrors(field.fieldname).length"
                 :aria-describedby="describedBy(field)"
                 :data-testid="`bank-edit-${field.fieldname}-confirm`"
+                @input="clearField(field.fieldname)"
               >
             </div>
             <div
@@ -372,8 +404,10 @@ onMounted(() => {
           type="password"
           class="min-h-11 w-full rounded-md border border-outline-gray-2 bg-surface-white px-2.5 py-1.5 text-ink-gray-9 focus:border-outline-gray-4"
           autocomplete="current-password"
+          required
           :aria-invalid="!!errors.fields.password"
-          aria-describedby="bank-edit-password-help"
+          :aria-describedby="errors.fields.password ? 'bank-edit-password-help bank-edit-password-errors' : 'bank-edit-password-help'"
+          @input="clearField('password')"
         >
         <p
           id="bank-edit-password-help"
@@ -381,14 +415,19 @@ onMounted(() => {
         >
           Filling in details for the first time needs your password. HR is told and checks them later.
         </p>
-        <p
-          v-for="message in errors.fields.password || []"
-          :key="message"
-          class="mt-1 text-sm text-ink-red-4"
-          data-testid="bank-edit-password-error"
+        <div
+          v-if="errors.fields.password"
+          id="bank-edit-password-errors"
         >
-          {{ message }}
-        </p>
+          <p
+            v-for="message in errors.fields.password"
+            :key="message"
+            class="mt-1 text-sm text-ink-red-4"
+            data-testid="bank-edit-password-error"
+          >
+            {{ message }}
+          </p>
+        </div>
       </div>
 
       <div v-if="needsProof">
@@ -402,8 +441,9 @@ onMounted(() => {
           type="file"
           class="block w-full text-sm text-ink-gray-7"
           :accept="PROOF_ACCEPT"
+          required
           :aria-invalid="!!errors.fields.file"
-          aria-describedby="bank-edit-proof-help"
+          :aria-describedby="errors.fields.file ? 'bank-edit-proof-help bank-edit-proof-errors' : 'bank-edit-proof-help'"
           data-testid="bank-edit-proof"
           @change="onProof"
         >
@@ -414,14 +454,19 @@ onMounted(() => {
           A bank letter, cancelled cheque or ID scan · PDF, PNG, JPEG, Word or Excel · up to
           <span class="tabular">10</span> MB
         </p>
-        <p
-          v-for="message in errors.fields.file || []"
-          :key="message"
-          class="mt-1 text-sm text-ink-red-4"
-          data-testid="bank-edit-proof-error"
+        <div
+          v-if="errors.fields.file"
+          id="bank-edit-proof-errors"
         >
-          {{ message }}
-        </p>
+          <p
+            v-for="message in errors.fields.file"
+            :key="message"
+            class="mt-1 text-sm text-ink-red-4"
+            data-testid="bank-edit-proof-error"
+          >
+            {{ message }}
+          </p>
+        </div>
       </div>
 
       <p class="text-sm text-ink-gray-6">
@@ -432,11 +477,11 @@ onMounted(() => {
           variant="solid"
           theme="blue"
           type="submit"
-          :loading="sending"
-          :disabled="!canSend"
+          :aria-disabled="sending ? 'true' : undefined"
+          :aria-busy="sending ? 'true' : undefined"
           data-testid="bank-edit-send"
         >
-          {{ needsProof ? 'Send' : 'Save' }}
+          {{ sending ? 'Sending…' : needsProof ? 'Send' : 'Save' }}
         </Button>
         <Button
           variant="subtle"

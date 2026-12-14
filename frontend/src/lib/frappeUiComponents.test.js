@@ -19,7 +19,7 @@ function sourceFiles(dir) {
 }
 
 /** Component-shaped named imports from 'frappe-ui'. The package also exports
- * functions (createResource, setConfig, frappeRequest, resourcesPlugin);
+ * functions (createResource, setConfig, frappeRequest);
  * those carry no template and therefore no utility classes, and are told
  * apart by their lower-case first letter. */
 function importedComponents() {
@@ -52,5 +52,20 @@ describe('tailwind content list', () => {
       .toBeGreaterThan(0)
     const missing = importedComponents().filter((component) => !scanned.includes(component))
     expect(missing, 'add these to FRAPPE_UI_IN_USE in tailwind.config.cjs').toEqual([])
+  })
+})
+
+// `main.js` does not install frappe-ui's `resourcesPlugin`: it adds a hook,
+// six methods and a computed to every component instance, for an Options API
+// `resources:` block the portal does not write (it uses `createResource`).
+// Using one means installing the plugin again on purpose.
+describe('frappe-ui options-API resources', () => {
+  it('are not used, so the plugin stays out of main.js', () => {
+    const offenders = sourceFiles(SRC).filter((file) => {
+      if (file.endsWith('.test.js')) return false
+      const source = fs.readFileSync(file, 'utf8')
+      return /\bresourcesPlugin\b|\$resources\b|\$getResource\b|\$getDocumentResource\b|\$getListResource\b|^\s*resources:\s*[{(]/m.test(source)
+    })
+    expect(offenders.map((file) => path.relative(SRC, file))).toEqual([])
   })
 })

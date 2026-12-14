@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   addCalendarDays,
   calendarDateOf,
+  calendarDaysBetween,
   configureCalendar,
   dateTileParts,
   formatDate,
   formatDateRange,
   formatDateTime,
   formatDayMonth,
+  formatLongDate,
   formatTime,
   isCalendarDate,
   isDueBy,
@@ -144,6 +146,14 @@ describe('week boundaries are Monday..Sunday calendar arithmetic (P2-R5)', () =>
     expect(addCalendarDays('2026-02-28', 1)).toBe('2026-03-01')
     expect(addCalendarDays('2024-02-28', 1)).toBe('2024-02-29')
     expect(addCalendarDays('2026-03-01', -1)).toBe('2026-02-28')
+  })
+
+  it('counts whole calendar days between two dates', () => {
+    expect(calendarDaysBetween('2026-11-01', '2026-11-01')).toBe(0)
+    expect(calendarDaysBetween('2026-10-26', '2026-11-02')).toBe(7) // US DST ends in between
+    expect(calendarDaysBetween('2027-03-01', '2027-05-31')).toBe(91)
+    expect(calendarDaysBetween('2026-03-01', '2026-02-28')).toBe(-1)
+    expect(calendarDaysBetween('nope', '2026-03-01')).toBeNaN()
   })
 
   it('does not depend on the host timezone', () => {
@@ -410,5 +420,27 @@ describe('isDueBy uses the company today when the server sent one', () => {
     expect(isDueBy('2026-10-23', null)).toBe(true)
     expect(isDueBy('2026-10-24', undefined)).toBe(false)
     expect(isDueBy('', '2026-10-24')).toBe(false)
+  })
+})
+
+describe('the long date is the calendar date, whatever the host zone', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it("renders the user zone's today, not the host's", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(Date.UTC(2026, 11, 13, 20, 0, 0)) // still the 13th in UTC, 01:30 on the 14th in Kolkata
+    configureCalendar({ timeZone: 'Asia/Kolkata', locale: LOCALE })
+    for (const zone of HOST_ZONES) {
+      withHostZone(zone, () => {
+        expect(formatLongDate(today())).toMatch(/^Monday,? 14 December$/)
+      })
+    }
+  })
+
+  it('names the weekday of the calendar date and falls back on a non-date', () => {
+    configureCalendar({ locale: LOCALE })
+    expect(formatLongDate('2026-09-03')).toMatch(/^Thursday,? 3 September$/)
+    expect(formatLongDate('soon')).toBe('soon')
+    expect(formatLongDate(null)).toBe('')
   })
 })

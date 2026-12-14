@@ -2,7 +2,9 @@
 import { ref, computed, watch } from 'vue'
 import { createResource, FormControl, Button } from 'frappe-ui'
 import AsyncState from '@/components/AsyncState.vue'
+import SheetActions from '@/components/SheetActions.vue'
 import { attachToRequest } from '@/lib/api'
+import { useFieldErrors } from '@/lib/fieldErrors'
 
 // P2-U8. The new-request sheet.
 //
@@ -26,8 +28,10 @@ const props = defineProps({
   // with the field and the value on screen. Passed as a prop, never through
   // the URL, so profile values stay out of browser history and access logs.
   initialDetails: { type: String, default: '' },
+  /** The host's discard prompt is showing (see `useSheetClose`). */
+  confirming: { type: Boolean, default: false },
 })
-const emit = defineEmits(['created', 'cancel'])
+const emit = defineEmits(['created', 'cancel', 'keep', 'discard'])
 
 // P5-R1: categories are app records. HR can add or retire one without a
 // frontend deploy; the server validates the selected name again on submit.
@@ -67,6 +71,18 @@ watch(
 const details = ref(props.initialDetails || '')
 const file = ref(null)
 const error = ref('')
+const formEl = ref(null)
+const { count, summary, errors, errorId, aria, attrs, ensure, reset, clearOnChange, focusFirst } =
+  useFieldErrors('request')
+clearOnChange('category', category)
+clearOnChange('subject', subject)
+
+// What a stray close would lose. A chosen file counts: it cannot be restored
+// from the page, only picked again.
+const dirty = computed(
+  () => subject.value !== (props.initialSubject || '') || details.value !== (props.initialDetails || '') || !!file.value,
+)
+defineExpose({ dirty })
 
 /** A v4 UUID. `crypto.randomUUID` needs a secure context, which the portal
  * always has in production and on localhost; the fallback keeps a plain-HTTP
@@ -94,8 +110,8 @@ const rotateBeforeNextSend = ref(false)
 const create = createResource({ url: 'helixhr.api.create_my_request', method: 'POST' })
 const uploading = ref(false)
 
-// One busy flag over both steps. Send is disabled while either is in flight,
-// so a second press cannot start a second create against the same key or a
+// One busy flag over both steps. Send ignores a press while either is in
+// flight (it stays focusable, `aria-disabled`), so a second press cannot start a second create against the same key or a
 // second upload against the same request.
 const busy = computed(() => create.loading || uploading.value)
 // The send button names who receives the request: IT / Asset goes to the
@@ -104,7 +120,6 @@ const sendLabel = computed(() => {
   const option = categoryOptions.value.find((row) => row.name === category.value)
   return `Send to ${option?.sends_to || 'HR'}`
 })
-const canSend = computed(() => !!category.value && !!subject.value.trim() && !busy.value)
 
 function onFileChange(e) {
   file.value = e.target.files?.[0] || null
@@ -129,8 +144,15 @@ function isAmbiguous(e) {
 }
 
 async function submit() {
-  if (!canSend.value) return
+  if (busy.value) return
   error.value = ''
+  reset()
+  ensure('category', category.value, 'Choose what it is about.')
+  ensure('subject', subject.value, 'Add a subject.')
+  if (count.value) {
+    await focusFirst(formEl)
+    return
+  }
 
   if (rotateBeforeNextSend.value) {
     operationKey.value = newOperationKey()
@@ -202,9 +224,18 @@ async function submit() {
 
 <template>
   <form
+    ref="formEl"
     class="space-y-5"
+    novalidate
     @submit.prevent="submit"
   >
+    <p
+      v-if="summary"
+      class="surface-alert p-3 text-sm"
+      role="alert"
+    >
+      {{ summary }}
+    </p>
     <AsyncState
       :resource="categories"
       section="request-categories"
@@ -214,39 +245,78 @@ async function submit() {
       skeleton="field"
       skeleton-height="h-28"
     >
-      <fieldset>
-        <legend class="label mb-2">
-          What is it about?
-        </legend>
+      <!-- One of N: radios, so a screen reader hears "1 of 4" and the arrow keys
+           move between them. The group takes focus (tabindex -1) when none is
+           chosen on Send. -->
+      <div
+        role="radiogroup"
+        aria-labelledby="request-category-label"
+        aria-required="true"
+        tabindex="-1"
+        v-bind="attrs('category')"
+      >
+        <p
+          id="request-category-label"
+          class="label mb-2"
+        >
+          What is it about? <span
+            class="text-ink-red-3"
+            aria-hidden="true"
+          >*</span>
+        </p>
         <div class="grid grid-cols-2 gap-2">
-          <button
-            v-for="option in categoryOptions"
+          <label
+            v-for="(option, index) in categoryOptions"
             :key="option.name"
-            type="button"
-            :disabled="frozen"
-            class="min-h-11 cursor-pointer rounded-lg border p-3 text-left transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-60"
-            :class="
-              category === option.name
-                ? 'border-field bg-surface-white ring-1 ring-field'
-                : 'border-outline-gray-2 bg-surface-white hover:bg-surface-gray-2'
-            "
-            :aria-pressed="category === option.name"
-            @click="category = option.name"
+            class="min-h-11 cursor-pointer rounded-lg border border-outline-gray-2 bg-surface-white p-3 text-left transition-colors duration-200 hover:bg-surface-gray-2 has-[:checked]:border-field has-[:checked]:ring-1 has-[:checked]:ring-field has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60 has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink-gray-9"
           >
-            <span class="block font-medium text-ink-gray-9">{{ option.category_name }}</span>
-            <span class="mt-0.5 block text-sm text-ink-gray-6">{{ option.hint }}</span>
-          </button>
+            <input
+              v-model="category"
+              type="radio"
+              name="request-category"
+              class="sr-only"
+              :value="option.name"
+              :disabled="frozen"
+              :aria-labelledby="`request-category-${index}-name`"
+              :aria-describedby="`request-category-${index}-hint`"
+            >
+            <span
+              :id="`request-category-${index}-name`"
+              class="block font-medium text-ink-gray-9"
+            >{{ option.category_name }}</span>
+            <span
+              :id="`request-category-${index}-hint`"
+              class="mt-0.5 block text-sm text-ink-gray-6"
+            >{{ option.hint }}</span>
+          </label>
         </div>
-      </fieldset>
+        <p
+          v-if="errors.category"
+          :id="errorId('category')"
+          class="mt-2 text-sm text-ink-red-4"
+        >
+          {{ errors.category }}
+        </p>
+      </div>
     </AsyncState>
 
-    <FormControl
-      v-model="subject"
-      type="text"
-      label="Subject"
-      required
-      :disabled="frozen"
-    />
+    <div>
+      <FormControl
+        v-model="subject"
+        type="text"
+        label="Subject"
+        required
+        :disabled="frozen"
+        v-bind="aria('subject')"
+      />
+      <p
+        v-if="errors.subject"
+        :id="errorId('subject')"
+        class="mt-1 text-sm text-ink-red-4"
+      >
+        {{ errors.subject }}
+      </p>
+    </div>
     <FormControl
       v-model="details"
       type="textarea"
@@ -284,17 +354,20 @@ async function submit() {
       {{ error }}
     </p>
 
-    <div
-      class="sticky bottom-0 -mx-1 flex items-center gap-2 border-t border-outline-gray-1 bg-surface-white px-1 py-3"
+    <SheetActions
+      class="sticky bottom-0 -mx-1 border-t border-outline-gray-1 bg-surface-white px-1 py-3"
+      :confirming="confirming"
+      @keep="emit('keep')"
+      @discard="emit('discard')"
     >
       <Button
         variant="solid"
         theme="blue"
         type="submit"
-        :loading="busy"
-        :disabled="!canSend"
+        :aria-disabled="busy ? 'true' : undefined"
+        :aria-busy="busy ? 'true' : undefined"
       >
-        {{ sendLabel }}
+        {{ busy ? 'Sending…' : sendLabel }}
       </Button>
       <Button
         variant="subtle"
@@ -303,6 +376,6 @@ async function submit() {
       >
         Cancel
       </Button>
-    </div>
+    </SheetActions>
   </form>
 </template>

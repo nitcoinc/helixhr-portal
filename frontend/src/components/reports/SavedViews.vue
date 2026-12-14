@@ -1,7 +1,8 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { ref, useId, watch } from 'vue'
 import { Button } from 'frappe-ui'
 import { call } from '@/lib/api'
+import { useDismissable } from '@/lib/useDismissable'
 
 // Plan 2026-10-04-001 U12 (resolved decision 10). A saved view is the
 // report's URL state (`lib/reportQuery.js` toQuery shape). The server lists
@@ -16,7 +17,8 @@ const props = defineProps({
 const emit = defineEmits(['apply'])
 
 const id = useId()
-const root = ref(null)
+const trigger = ref(null)
+const panel = ref(null)
 const open = ref(false)
 const views = ref([])
 const loading = ref(false)
@@ -41,17 +43,10 @@ async function load() {
 
 watch(() => props.reportKey, load, { immediate: true })
 
-function onDocumentClick(event) {
-  if (open.value && root.value && !root.value.contains(event.target)) open.value = false
-}
-function onKeydown(event) {
-  if (event.key === 'Escape') open.value = false
-}
-onMounted(() => document.addEventListener('click', onDocumentClick))
-onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
+const { close } = useDismissable(open, { trigger, panel })
 
 function apply(view) {
-  open.value = false
+  close(true)
   status.value = `Opened view ${view.label}.`
   emit('apply', view.query || {})
 }
@@ -95,12 +90,11 @@ async function remove(view) {
 
 <template>
   <div
-    ref="root"
     class="relative"
     data-testid="saved-views"
-    @keydown="onKeydown"
   >
     <button
+      ref="trigger"
       type="button"
       class="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border border-outline-gray-2 px-3 text-sm font-medium text-ink-gray-8 hover:bg-surface-gray-2 sm:min-h-9"
       :aria-expanded="open ? 'true' : 'false'"
@@ -113,6 +107,7 @@ async function remove(view) {
     <div
       v-show="open"
       :id="`${id}-views`"
+      ref="panel"
       class="surface-card elev-2 absolute right-0 z-20 mt-1 w-80 max-w-[calc(100vw-2rem)] p-3"
     >
       <p

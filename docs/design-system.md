@@ -45,6 +45,40 @@ against the field** — invisible on the side nav and the phone tab bar, which i
 navigation actually lives. It is done with two `outline-color` rules rather than a layered ring
 because frappe-ui's own `focus-visible` utilities set `box-shadow`, which silently overrode a halo.
 
+The ring reaches frappe-ui's own controls too. Its Button and its Dialog close carry
+`focus:outline-none`, which beat the portal ring and left only a `box-shadow` ring measuring 1.43:1
+on paper. `index.css` has a rule for `.focus\:outline-none:focus-visible` that puts the same ring
+back (and the yellow one inside the field). Tailwind emits its `focus:` utilities after the
+stylesheet's own rules, so that rule wins on specificity, not on source order: do not "fix" it by
+moving it. A `tabindex="-1"` element (the main region, a heading focused after a route change) is
+a target for scripts, not a control, and stays unringed. The 2px corner is `:where(:focus-visible)`,
+zero specificity, so a pill chip or a rounded row keeps its own radius while focused.
+
+### Form fields, placeholders and touch
+
+- **Field edges are `--ink-gray-4`** (5.46 on white, 4.63 on paper). frappe-ui's subtle inputs paint
+  their border the same colour as their fill, and the raw inputs used `outline-gray-2`; both were
+  1.1-1.4:1, so a field was close to invisible. One element-selector rule in `index.css` covers
+  `input`, `select` and `textarea`; a checkbox or radio keeps its own. Custom checkbox boxes and
+  switch tracks that are drawn by hand use `--ink-gray-5` (the same value) through
+  `border-[color:var(--ink-gray-5)]`, the trick the legends use, because `border-ink-*` generates nothing.
+- **Placeholders are `--ink-gray-6`.** frappe-ui puts `placeholder-ink-gray-4` on a subtle control,
+  which sits on `surface-gray-2` (4.23:1) and, hovered, `surface-gray-3` (3.71:1).
+- **Under a coarse pointer a form control is `font-size: max(1rem, 1em)`.** iOS Safari zooms the page
+  when a focused control is under 16px, and frappe-ui's inputs are 13-14px.
+- A textarea grows with its text where `field-sizing: content` exists (Chromium); elsewhere it keeps
+  its `rows` and the resize handle.
+- `hover:` utilities compile to `@media (hover: hover)` (`future.hoverOnlyWhenSupported`), so a tapped
+  row does not keep its hover fill on a phone. Hand-rolled controls that a thumb presses (tab bar
+  links, More rows, filter chips, tabs) carry an `active:` fill. Trade-off: a touch-primary hybrid
+  laptop shows no hover styles.
+- Scrollable regions that sit inside the page (the phone sheet, the palette list, the queue
+  scrollers, the desktop nav, the roster draft list) set `overscroll-behavior: contain`.
+- `html` carries `scroll-padding` for the sticky header, the fixed tab bar and a sticky action bar,
+  so a focused control is never scrolled underneath them. The router's hash scroll takes its own
+  `top` offset because it measures the target itself.
+- The three `.type-*` heading roles use `text-wrap: balance`.
+
 ### Where the brand hue lives
 
 `blue` in `tailwind.config.cjs` **is the Signal green**, and so are frappe-ui's `--ink-blue-*`,
@@ -88,6 +122,22 @@ Three of those roles now exist as classes rather than only as rows in this table
 `.type-page-title` and `.type-section` in `frontend/src/index.css`. They existed here and nowhere in
 the code until P2-U3, so each page picked its own Tailwind size and the page title was `text-2xl` on
 one screen and `text-xl` on the next. Body and small are the inherited defaults.
+
+**Sizes are rem, so text follows the user's text size.** The px values above are what you see at the
+default 16px root. `fontSize` in `frontend/tailwind.config.cjs` restates frappe-ui's size, line-height,
+tracking and weight tuples with the size in rem (13px is `0.8125rem`), `index.css` type roles and
+`text-[0.6875rem]`-style arbitrary sizes do the same, and a vitest guard fails on a bare `px` font size
+in `src/`. `html { font-size }` is never set; `<meta name="text-scale" content="scale">` lets Chrome
+and Edge apply the OS text size. Two things follow:
+
+- Fixed-width navigation chrome caps its labels (`text-[length:min(0.6875rem,12px)]`: the phone tab
+  bar and the week day strips), as native tab bars do. Five labels share one screen width, so larger
+  text would push "Timesheet" out of its cell and the bar off the screen. The More sheet and the
+  desktop rail scale fully.
+- Rows that held a name beside a badge or a date range wrap rather than squeeze the name to nothing
+  (`flex-wrap` plus a `min-w-*` floor), and `StatusBadge` wraps instead of overflowing its card. The
+  200% text spec in `visual-foundation.spec.ts` (root at 32px) checks sideways scroll and clipped text
+  on Roster, Team, Approvals, Timesheet and the phone app bar; `h1` must compute to 52px there.
 
 **Archivo is self-hosted** (P2-U3, P2-R24). Two variable woff2 subsets (latin, latin-ext, 400–800,
 ~35KB each) live in `frontend/src/assets/fonts/` next to the SIL Open Font License they ship under;
@@ -173,6 +223,25 @@ frappe-ui's own header renders the close control as a ghost `Button` containing 
 `aria-labelledby` points at the id that component registers. Trading a labelled close button for an
 unnamed dialog is not a fix.
 
+The same file lets the system Back gesture close a dialog where `CloseWatcher` exists (Chromium,
+so Android Chrome): each open dialog gets a watcher whose close request becomes an Escape keydown
+on the dialog, so Back runs through whatever the sheet does with Escape. A watcher is single-use,
+so a dialog that stays open gets a fresh one; a real Escape key is not also turned into a second
+close. Elsewhere Back behaves as before.
+
+**Form sheets keep typed input.** The form sheets (Ask for leave, New request, Fix a day, Relieve,
+People edit, roster shift, project and leave-type sheets) pass `disable-outside-click-to-close`, so a
+stray tap on the backdrop does nothing. Sheets with free text (Ask for leave, New request, Fix a
+day, Relieve, People edit) also go through `useSheetClose` (`frontend/src/lib/useSheetClose.js`):
+the form reports `dirty`, and Escape, Back, the close button or Cancel on a dirty form swap the
+action row for an inline "Discard what you typed?" prompt (`SheetActions.vue`, same grid cell, so
+the sheet does not change height). Focus lands on Keep editing and returns to the last field on
+Keep; another Escape or Back while the prompt shows is Keep, never Discard. A New request with a
+file chosen counts as dirty. Where `CloseWatcher` is missing (Firefox Android) or spent, the
+composable's `onBeforeRouteLeave` guard turns a history pop under an open sheet into the same
+close request and cancels it, so the URL is restored; a link inside the sheet still navigates.
+A sheet with nothing worth guarding calls `useSheetClose({ open })` for that Back behaviour alone.
+
 One value in there is load-bearing rather than cosmetic: `.dialog-overlay { z-index: 50 }`. The
 bottom tab bar is `z-10` and therefore its own stacking context, and reka-ui portals the overlay to
 the end of `<body>` with `z-index: auto` — without a value a sheet renders *behind* the tab bar it
@@ -237,15 +306,46 @@ component, and a page that needs one of these uses it rather than restyling a co
   is a `border-heading` underline with heading ink — never signal yellow, which is illegal on
   paper. Overflow scrolls on one line with an edge fade, the selected tab scrolled into view;
   it never wraps or clips (HR-09, AI-14). **A bar with one tab renders nothing**: one tab is not
-  a choice (AI-09). `variant="field"` is the week's day picker on the deep field.
+  a choice (AI-09). `variant="field"` is the week's day picker on the deep field. The content a
+  tab bar switches sits in a `role="tabpanel"` named by `aria-labelledby="<panel-id>-tab-<key>"`
+  (the bar's `panel-id` prop builds the tab ids; there is no `aria-controls`). `manual` makes the
+  arrows move focus only and Enter or Space select; Approvals and Requests use it because a pick
+  changes the URL and fetches.
 - **`SegmentedChips.vue`** — the one filter-chip row: toggle buttons with `aria-pressed` inside a
-  named `role="group"`, 44px at every pointer, one line that scrolls sideways on a phone. Counts
+  named `role="group"`, 44px at every pointer, one line that scrolls sideways on a phone with the
+  same edge fade as `TabBar` (`lib/edgeFade.js`). Counts
   render as a muted `.tabular` figure and are part of the accessible name ("Unread (4)"). An "only
   X" filter is an `All` / `X only` pair, never a lone toggle. View switchers (Roster's modes) use
   the same chips — there is no second switcher style (MH-15, HR-17).
+- **Popovers and menus** — a hand-rolled popover (Saved views, Columns, Approvals shortcuts, My
+  exports) is a disclosure: a trigger with `aria-expanded` and a panel of ordinary controls, no
+  `role="menu"`/`menuitem`. `lib/useDismissable.js` gives all of them one dismissal: an outside
+  click, Escape (returning focus to the trigger when it was inside) and focus moving elsewhere
+  close it. Keep the panel directly after its trigger in the DOM, so Tab walks into it. Why a
+  control is disabled is visible text beside it, never a `title`.
+- **Sortable headers** — `aria-sort` only on the sorted column (never `none`), `aria-description=
+  "Sortable"` on each sort button, a neutral `↕` on the others, and one `role="status"` message per
+  sort that is already in the page (`lib/sortAria.js`). A wrapper that scrolls a table is
+  `tabindex="0" role="region"` named by the table's caption, so Safari can scroll it from the
+  keyboard.
+- **Radio chips** — an exclusive choice among a few (leave type, request category) is
+  `<input type="radio" class="sr-only">` inside a styled `<label>` (`has-[:checked]` for the
+  selected look, `has-[:focus-visible]` for the ring), in a `role="radiogroup"` with
+  `aria-required` and the field-error attrs. Arrow keys move the choice; a hint is its own element
+  linked with `aria-describedby`. `SegmentedChips` stays for filters and view switchers.
+- **Native controls over frappe-ui quirks** — frappe-ui's `FormControl` swallows `description` on a
+  checkbox, so a checkbox with help text is a native `<label><input type="checkbox">` plus a `<p>`
+  linked by `aria-describedby`; a number field's hint goes in the `#description` slot with an id.
+  A roster-style switch is `<input type="checkbox" switch>`: no `role`, no `aria-checked`.
+  `lib/formControls.test.js` fails on the first two coming back.
 - **`SearchField.vue`** — a labelled `type="search"` input, 44px at every pointer. The label is
   always visible ("visible labels always" outranks every comp that drew a magnifier and a
-  placeholder); the placeholder is a hint.
+  placeholder); the placeholder is a hint. Autocorrect, autocapitalise and spellcheck are off and
+  the keyboard's key says "search"; a caller's attributes still win. It keeps what is typed in
+  its own state: a page that only listens (`@update:model-value="debounced.search"`) never reads
+  the text in its template, so a keystroke does not re-render a 200-row page (Approvals, People,
+  Directory, Roster do this). `v-model` still works for the small ones; `setText()` (via a
+  template ref) sets the text from the page.
 - **`useDebouncedSearch`** (`lib/useDebouncedSearch.js`) — 250ms after the last key, and only the
   newest query may write the results: a slow answer to "pat" landing after "patel" is dropped.
   `loading` is true from the keystroke, so a list says it is searching instead of showing the
@@ -266,9 +366,9 @@ and Notifications follow it.
 One palette jumps to a permitted page, action, person, own request, inbox request or report
 (R7). Four ways in, all opening the same thing:
 
-- **Ctrl-K / ⌘K**, or **`/`** when focus is not in an editable field — never while any dialog is
-  open, so a sheet's own keys win; a palette still playing its close animation does not swallow
-  the next Ctrl-K.
+- **Ctrl-K / ⌘K** only — never while any dialog is open, so a sheet's own keys win; a palette
+  still playing its close animation does not swallow the next Ctrl-K. There is no bare `/`
+  shortcut: a single-character shortcut with no way to turn it off fails WCAG 2.1.4.
 - A search button beside the identity block in the desktop rail, with the shortcut as a `<kbd>`
   hint (`aria-keyshortcuts` carries it for assistive tech).
 - A search icon in the phone app bar, 44px.
@@ -380,10 +480,12 @@ round; reclaiming the overage is open work, not a waiver.
 - Icons: SVG only (Lucide, matching frappe-ui's own icon set). No emoji as icons anywhere, including empty states.
 - Primary action: one filled `Button` (brand color) per screen. Secondary actions are `Button` with `variant="ghost"` or a plain text link.
 - **Page header actions** (`PageHeader.vue`'s `actions` slot, U14, EP-13/ED-15/MH-26). The page's one create or primary action is `<Button variant="solid" theme="blue">` — `blue` is the brand green, and without `theme` a solid Button paints frappe-ui's near-black gray. Navigation (back to a list, past weeks, open in Desk) is ghost: `variant="ghost"`, or, for a real link, an `<a>`/`router-link` styled the same way (`inline-flex min-h-11 items-center rounded px-3 text-sm font-medium text-ink-gray-8 hover:bg-surface-gray-3`). No hand-rolled pills, outlines or underlined links in a header. The slot sits on the title's baseline, so a page with a subtitle does not float its button between the two lines.
-- Motion: 150–300ms transitions only, on hover/focus/state-change. No decorative animation. Respect `prefers-reduced-motion`.
+- Motion: 150–300ms transitions only, on hover/focus/state-change. No decorative animation. Respect `prefers-reduced-motion`, case by case rather than with a blanket duration override: colour transitions stay, a spinner slows to a 6s turn instead of stopping, and movement (skeleton pulse, the sheet's scale-in, a rotating chevron, a smooth scroll) is switched off.
 - Loading, empty and failure: every resource-backed region is an `AsyncState.vue`. It distinguishes five states — pending (a **sized** skeleton), unavailable (a retry panel), forbidden (its own words, no Retry), empty (the task and its next step), ready. A failed request must never render as an empty list; `v-else-if="rows.length === 0"` is true when a request 500s, which is how an outage used to read as "You have no requests yet" (P2-AE8).
 - Skeletons reserve the room the answer needs, and a page keeps every element that depends on one response *inside* one region. That is not a detail: unsized skeletons on the Dashboard measured CLS 0.8431 on the U0 baseline, an order of magnitude over R23's 0.1.
 - Forms: visible labels always (frappe-ui `FormControl` labels, never placeholder-as-label). Errors render inline under the field in danger-700, plus a plain-language summary at the top of the form if more than one field errors.
+- Form errors and submit (`lib/fieldErrors.js`): a required control carries `required` (frappe-ui `FormControl`) or `aria-required`; its message sits under it, linked by `aria-describedby`, with `aria-invalid="true"` until the value changes. Submit validates, focuses the first invalid control, and shows the one-line summary only when more than one field is wrong. Submit is never `disabled` to block validation: it stays focusable, and a press that cannot go ahead says why. In flight the pressed button keeps focus, shows a busy label (`Saving…`) with `aria-busy="true"` and `aria-disabled="true"` (one `[aria-disabled='true']` rule in `index.css` dims it), and its handler returns early, so a second press sends no second request. Avoid frappe-ui's `:loading` on a pressed button: it sets native `disabled` and drops focus. An edit surface is a `<form @submit.prevent>` (Enter or Go saves); frappe-ui `Button` already defaults to `type="button"`.
+- Names and announcements. A frappe-ui `Button` drops a consumer's `aria-label` (it renders `:aria-label="label"` last), so a button whose name must differ from its text passes the `label` prop and keeps its visible words in the slot: `<Button :label="`Edit ${row.title}`">Edit</Button>`. Every repeated Edit, Remove or Close names its row; `uiComponents.test.js` rejects `<Button … aria-label`. A masked bank or ID value is `MaskedValue.vue`: the bullets are `aria-hidden`, and "ending in 1234" is visually hidden text (`aria-label` on a `<span>` is ignored). A conversation or list is never an `aria-live` region; say the one outcome through `notify.success` (the Toaster owns the polite region) or a `role="status"` line. A status line that may say the same words twice in a row goes through `lib/repeatSafe.js`, which adds a no-break space to the repeat, because VoiceOver skips an identical message. `AsyncState` keeps one empty `<p role="status">` mounted from the first render (`lib/loadingStatus.js` fills it with "Loading …" after 100ms), puts `aria-busy` on its root and hides the skeleton. After an action that re-reads the page and remounts the region (a sent reply), the page puts focus back on the control that was in use. Tables carry an `sr-only` `<caption>`, `scope` on headers and `<th scope="row">` for row names; a legend is `<ul aria-label="Legend">`.
 
 ## Layout
 
@@ -411,6 +513,16 @@ you are standing on lives behind it and its sheet marks that row with `aria-curr
 tabs never claim you are nowhere. `<main>`'s bottom padding clears the tab bar *and*
 `env(safe-area-inset-bottom)`, and the unread badge is seeded from the bootstrap count so it is
 right on the first painted frame rather than a round trip later.
+
+Form factor: the manifest sets no `orientation` (the app works in either), and the viewport meta
+carries `viewport-fit=cover`, so `env(safe-area-inset-*)` resolves on a notched phone. The phone app
+bar pads the top inset, the app bar, `main` and tab bar pad the left and right insets, and the
+top-pinned search sheet pads the top. Phone heights use `dvh` (shell, NotLinked, roster draft list);
+the report table's scroller uses `svh`. The active tab, and More when the route lives behind it,
+carry a 2px top border as well as the signal ink, so state is not colour alone; the More sheet
+closes on any route change, Back included. The rail's group labels are plain text, not headings, so
+they add none ahead of the page's `<h1>`; the More sheet's groups are `role="group"` named by their
+own label, so they add no landmarks. The phone Notifications link is named "Notifications, N unread".
 
 Revised in plan 2026-10-17-001 U4 (`lib/nav.js`, `lib/navGroups.js`). A **stable approver**
 (direct reports, or HR) gets Approvals in Leave's tab slot -- Home, Approvals, Timesheet, Requests,
@@ -645,10 +757,12 @@ Verified by measurement, not by eye — see `frontend/test-results/audit/` and t
 - [x] Hover/focus states, 150–300ms transitions
 - [x] Text contrast 4.5:1 minimum on every screen — 45 measured failures, now 0 (the 3 remaining
       probe hits are `disabled` controls, which WCAG 1.4.3 exempts)
-- [x] Visible focus ring on every interactive element — was Chrome's default `outline: auto 1px`
-      near-black; now a 2px brand-blue ring with offset
-- [x] `prefers-reduced-motion` respected, with skeletons pinned to a resting tint rather than
-      frozen mid-pulse by the blanket rule
+- [x] Visible focus ring on every interactive element, frappe-ui's Button and Dialog close included
+      — a 3px `#1A1714` ring on paper, yellow inside the field; asserted by computed style in
+      `frontend/tests/e2e/hardening.spec.ts`
+- [x] Form field edges ≥3:1 and placeholders ≥4.5:1 on their fill
+- [x] `prefers-reduced-motion` respected case by case: skeletons pinned to a resting tint, spinners
+      slowed rather than stopped, colour transitions kept
 - [x] Responsive at 360px, 768px, 1440px, no horizontal scroll at any width
 - [x] Touch targets ≥44px under `pointer: coarse` (frappe-ui's controls are 28px by default)
 - [x] Tabular figures on aligned numeric columns

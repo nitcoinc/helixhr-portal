@@ -47,10 +47,7 @@ test.describe('employee', () => {
     await expect(page).toHaveURL(/\/helixhr\/requests/)
     const dialog = page.getByRole('dialog')
     await expect(dialog.getByLabel('Subject')).toHaveValue('Correct my personal details')
-    await expect(dialog.getByRole('button', { name: /Profile correction/ })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    await expect(dialog.getByRole('radio', { name: /Profile correction/ })).toBeChecked()
     await dialog.getByRole('button', { name: 'Send to HR' }).click()
     await expect(page.getByText('Correct my personal details').first()).toBeVisible()
 
@@ -59,6 +56,18 @@ test.describe('employee', () => {
     await page.getByRole('link', { name: 'Contact & emergency' }).last().click()
     await expect(page).toHaveURL(/\/helixhr\/profile\/contact$/)
     await expect(page.getByTestId('profile-editable-cell_number').getByLabel('Mobile')).toBeEditable()
+    // Input purpose: a phone keypad and autofill for the user's own number,
+    // none for the emergency contact's.
+    const mobile = page.getByTestId('profile-editable-cell_number').getByLabel('Mobile')
+    await expect(mobile).toHaveAttribute('type', 'tel')
+    await expect(mobile).toHaveAttribute('autocomplete', 'tel')
+    await expect(page.getByTestId('profile-editable-personal_email').getByLabel('Personal email')).toHaveAttribute(
+      'autocomplete',
+      'email',
+    )
+    await expect(
+      page.getByTestId('profile-editable-emergency_phone_number').getByLabel('Emergency contact phone'),
+    ).toHaveAttribute('autocomplete', 'off')
   })
 
   test('a plain employee sees no Open in Desk', async ({ page }) => {

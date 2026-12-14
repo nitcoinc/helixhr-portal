@@ -4413,6 +4413,8 @@ def get_my_attendance(from_date, to_date):
 	employee = get_current_employee()
 	return {
 		**_attendance_month_summary(employee, from_date, to_date),
+		# Echoed so the page can drop an answer for a month it has left.
+		"from_date": str(_as_date(from_date)),
 		"checkin": _safe(
 			lambda: _checkin_state(employee),
 			"HelixHR check-in state failed",

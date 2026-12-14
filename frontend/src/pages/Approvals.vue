@@ -22,7 +22,6 @@ import {
   batchItem,
   batchLabel,
   decidedForTab,
-  groupByPerson,
   hrLine,
   isBatchable,
   isWithManager,
@@ -34,6 +33,7 @@ import {
   writeShortcuts,
 } from '@/lib/approvalLanes'
 import { session } from '@/lib/session'
+import { useDismissable } from '@/lib/useDismissable'
 import { decrementApprovals, setApprovalsCount } from '@/lib/approvalsCount'
 import { formatDate, formatDateRange } from '@/lib/dates'
 import { focusNear } from '@/lib/focus'
@@ -66,10 +66,10 @@ const router = useRouter()
 // U6 / R13. The chip lives in the URL query, so a link reproduces the view;
 // the server filters and counts, the browser only says which chip is on.
 const kindFilter = computed(() => route.query.kind || '')
-// Approvals search: what the field holds, and the term the queue was last
-// asked for -- trimmed, and empty under the server's 2-character minimum
-// (`_request_search_pattern`), so a shorter one asks the same as none.
-const query = ref('')
+// Approvals search: the term the queue was last asked for -- trimmed, and
+// empty under the server's 2-character minimum (`_request_search_pattern`),
+// so a shorter one asks the same as none. The field holds its own text, so
+// typing does not re-render this page; only a changed term does.
 const search = ref('')
 const searchHintId = useId()
 const queue = createResource({
@@ -87,7 +87,6 @@ const debounced = useDebouncedSearch((value) => {
   search.value = next
   return reloadQueue()
 })
-watch(query, debounced.search)
 // What is on screen, from the answer itself: a slow reply never relabels it.
 const searching = computed(() => Boolean(queue.data?.searched))
 
@@ -279,6 +278,10 @@ const acting = ref('') // the one item in flight, by record name
 const actionError = ref('')
 const reason = ref('')
 const reasonError = ref('')
+// Typing is fixing it: the message goes, and the next empty press says it again.
+watch(reason, () => {
+  reasonError.value = ''
+})
 
 // P4-U4 / P5-U11. Which of the three reason-bearing outcomes the one reason
 // surface is currently armed for: '' (closed), 'Send Back', 'Reject' or
@@ -444,6 +447,8 @@ async function decide(action, { confirmed = false } = {}) {
     comment = reason.value.trim()
     if (!comment) {
       reasonError.value = reasonCopy.value.missing
+      await nextTick()
+      document.querySelector('[data-testid="decision-reason"] textarea')?.focus()
       return
     }
   } else if (action === 'Send to HR') {
@@ -999,6 +1004,10 @@ function restoreFocus(plan) {
 // without it.
 const shortcutsOn = ref(readShortcuts(session.user))
 const shortcutsOpen = ref(false)
+// Template refs inside the lanes' v-for arrive as arrays; these two are single.
+const shortcutsTrigger = ref(null)
+const shortcutsPanel = ref(null)
+useDismissable(shortcutsOpen, { trigger: shortcutsTrigger, panel: shortcutsPanel })
 const firstPendingLane = computed(
   () => lanes.value.find((lane) => lane.key !== 'decided' && lane.key !== 'with-managers')?.key,
 )
@@ -1061,778 +1070,786 @@ function onQueueKey(event) {
       :tabs="VIEW_TABS"
       :model-value="view"
       label="Approvals views"
+      panel-id="approvals-views"
+      manual
       @update:model-value="showView"
     />
 
-    <p
-      v-if="view === 'queue'"
-      class="mb-4 text-sm text-ink-gray-5"
+    <div
+      :role="VIEW_TABS.length > 1 ? 'tabpanel' : undefined"
+      :aria-labelledby="VIEW_TABS.length > 1 ? `approvals-views-tab-${view}` : undefined"
     >
-      <template v-if="hasHrWork">
-        Oldest first. Your own team, plus HR's work.
-      </template>
-      <template v-else>
-        Oldest first. You only see people who report to you.
-      </template>
-    </p>
+      <p
+        v-if="view === 'queue'"
+        class="mb-4 text-sm text-ink-gray-5"
+      >
+        <template v-if="hasHrWork">
+          Oldest first. Your own team, plus HR's work.
+        </template>
+        <template v-else>
+          Oldest first. You only see people who report to you.
+        </template>
+      </p>
 
-    <!-- Kind chips: Leave / Attendance in Leave & attendance tab -->
-    <SegmentedChips
-      v-if="view === 'queue' && (kindChips.length > 1 || kindFilter)"
-      class="mb-4"
-      label="Filter approvals by kind"
-      data-testid="approval-kind-chips"
-      :options="kindOptions"
-      :model-value="kindFilter"
-      @update:model-value="filterQueue"
-    />
+      <!-- Kind chips: Leave / Attendance in Leave & attendance tab -->
+      <SegmentedChips
+        v-if="view === 'queue' && (kindChips.length > 1 || kindFilter)"
+        class="mb-4"
+        label="Filter approvals by kind"
+        data-testid="approval-kind-chips"
+        :options="kindOptions"
+        :model-value="kindFilter"
+        @update:model-value="filterQueue"
+      />
 
-    <!-- Approvals search: everything waiting on you, and everything you have
+      <!-- Approvals search: everything waiting on you, and everything you have
          ever decided, by person, leave type or record. Outside the queue's
          AsyncState so a reload never takes the field (or its focus) away. -->
-    <template v-if="view === 'queue' || (view === 'timesheets' && !oversightOnly)">
-      <SearchField
-        v-model="query"
-        class="mb-4 sm:max-w-sm"
-        label="Search approvals"
-        placeholder="Person, leave type or record"
-        maxlength="60"
-        data-testid="approvals-search"
-        :aria-describedby="searchHintId"
-      />
-      <!-- Always rendered: a live region inserted with its text already in
+      <template v-if="view === 'queue' || (view === 'timesheets' && !oversightOnly)">
+        <SearchField
+          class="mb-4 sm:max-w-sm"
+          label="Search approvals"
+          placeholder="Person, leave type or record"
+          maxlength="60"
+          data-testid="approvals-search"
+          :aria-describedby="searchHintId"
+          @update:model-value="debounced.search"
+        />
+        <!-- Always rendered: a live region inserted with its text already in
            it is often not announced. Only the text comes and goes. -->
-      <p
-        :id="searchHintId"
-        class="text-sm text-ink-gray-6"
-        :class="searching ? '-mt-2 mb-4' : ''"
-        role="status"
-      >
-        <span
-          v-if="searching"
-          data-testid="approvals-search-hint"
-        >Searching what's waiting on you and everything you've decided, including older decisions.</span>
-      </p>
-    </template>
+        <p
+          :id="searchHintId"
+          class="text-sm text-ink-gray-6"
+          :class="searching ? '-mt-2 mb-4' : ''"
+          role="status"
+        >
+          <span
+            v-if="searching"
+            data-testid="approvals-search-hint"
+          >Searching what's waiting on you and everything you've decided, including older decisions.</span>
+        </p>
+      </template>
 
-    <div
-      v-if="view === 'queue' || view === 'timesheets' || view === 'all-pending'"
-      class="lg:flex lg:items-start lg:gap-6"
-    >
-      <!-- R8: every pending non-timesheet item in HR's company, by approver.
+      <div
+        v-if="view === 'queue' || view === 'timesheets' || view === 'all-pending'"
+        class="lg:flex lg:items-start lg:gap-6"
+      >
+        <!-- R8: every pending non-timesheet item in HR's company, by approver.
            Overdue only reproduces the old Overdue tab; `?view=overdue` lands
            here with it on. -->
-      <section
-        v-if="view === 'all-pending'"
-        v-show="!name || isDesktop"
-        class="min-w-0 lg:flex-1"
-        data-testid="overdue-tab"
-      >
-        <div class="mb-4 flex flex-wrap items-center gap-3">
-          <SegmentedChips
-            label="Filter pending items by age"
-            :options="OVERDUE_OPTIONS"
-            :model-value="overdueOnly"
-            @update:model-value="setOverdue"
-          />
-          <p
-            v-if="allPending.data?.timesheet_count"
-            class="text-sm text-ink-gray-5"
-          >
-            Timesheets are on their own tab:
-            <button
-              type="button"
-              class="min-h-11 cursor-pointer font-medium text-ink-gray-9 underline"
-              @click="showView('timesheets')"
-            >
-              <span class="tabular">{{ allPending.data.timesheet_count }}</span> pending
-            </button>
-          </p>
-        </div>
-        <AsyncState
-          section="approvals-all-pending"
-          :resource="allPending"
-          :empty="!allPending.data?.count"
-          :empty-title="overdueOnly ? 'Nothing overdue' : `Nothing pending in ${session.employee?.company || 'your company'}`"
-          empty-body="Leave, attendance, change requests and requests waiting on someone appear here, grouped by who owes the decision."
-          :skeleton-rows="3"
+        <section
+          v-if="view === 'all-pending'"
+          v-show="!name || isDesktop"
+          class="min-w-0 lg:flex-1"
+          data-testid="overdue-tab"
         >
-          <p
-            v-if="allPending.data.total_is_capped"
-            class="mb-3 text-sm text-ink-amber-3"
-          >
-            Showing the oldest 500. Narrow by approver.
-          </p>
-          <div class="space-y-6">
-            <section
-              v-for="group in allPending.data.groups"
-              :key="group.key"
-              data-testid="overdue-group"
+          <div class="mb-4 flex flex-wrap items-center gap-3">
+            <SegmentedChips
+              label="Filter pending items by age"
+              :options="OVERDUE_OPTIONS"
+              :model-value="overdueOnly"
+              @update:model-value="setOverdue"
+            />
+            <p
+              v-if="allPending.data?.timesheet_count"
+              class="text-sm text-ink-gray-5"
             >
-              <h2 class="label mb-2">
-                {{ group.approver_name }}
-                <span
-                  v-if="group.is_you"
-                  class="text-ink-gray-5"
-                >(You)</span>
-                <span class="tabular text-ink-gray-5">{{ group.count }}</span>
-                <span
-                  v-if="group.reason && group.reason !== 'none'"
-                  class="ml-1 text-ink-amber-3"
-                >{{ APPROVER_REASON_TEXT[group.reason] }}</span>
-              </h2>
-              <ul
-                class="space-y-2"
-                :class="group.items.length > OVERDUE_VISIBLE_ROWS ? 'scroll-queue max-h-[19.5rem]' : ''"
-                :tabindex="group.items.length > OVERDUE_VISIBLE_ROWS ? 0 : undefined"
-                :aria-label="group.items.length > OVERDUE_VISIBLE_ROWS ? `${group.approver_name}, scrollable` : undefined"
+              Timesheets are on their own tab:
+              <button
+                type="button"
+                class="min-h-11 cursor-pointer font-medium text-ink-gray-9 underline"
+                @click="showView('timesheets')"
               >
-                <li
-                  v-for="item in group.items"
-                  :key="item.route_kind + item.name"
-                  data-testid="overdue-row"
-                  :data-overdue-name="item.name"
-                >
-                  <!-- Plan 2026-10-19-001 U9 (R27): the row opens the decision
-                       panel beside the list, where HR decides it like any
-                       other; the caller's own item is said, not linked. -->
-                  <component
-                    :is="item.can_decide ? 'router-link' : 'div'"
-                    :data-decidable="item.can_decide ? '' : undefined"
-                    :to="
-                      item.can_decide
-                        ? {
-                          name: 'ApprovalDetail',
-                          params: { kind: item.route_kind, name: item.name },
-                          query: { ...route.query, view: 'all-pending', overdue: overdueOnly ? '1' : undefined },
-                        }
-                        : undefined
-                    "
-                    class="surface-card elev-1 flex min-h-14 min-w-0 items-center gap-3 px-3"
-                    :class="[
-                      item.can_decide ? 'hover:bg-surface-gray-2' : '',
-                      item.name === name ? 'ring-2 ring-outline-gray-4' : '',
-                    ]"
-                    :aria-current="item.name === name ? 'true' : undefined"
-                  >
-                    <span class="min-w-0 flex-1">
-                      <span class="block truncate text-sm font-medium text-ink-gray-9">{{ item.employee_name }} · {{ item.title }}</span>
-                      <span class="block truncate text-xs text-ink-gray-5">
-                        {{ item.kind }}
-                        <template v-if="item.overdue"> · Overdue</template>
-                        <template v-if="item.is_own"> · your own request, so you can't decide it</template>
-                      </span>
-                    </span>
-                    <span class="tabular shrink-0 text-right text-sm text-ink-gray-9">
-                      {{ item.since_unknown ? 'Since unknown' : `${item.age_days} days` }}
-                      <span class="block text-xs text-ink-gray-5">limit {{ item.threshold_days }}</span>
-                    </span>
-                  </component>
-                </li>
-              </ul>
-            </section>
+                <span class="tabular">{{ allPending.data.timesheet_count }}</span> pending
+              </button>
+            </p>
           </div>
-        </AsyncState>
-      </section>
-
-      <!-- The queue. Plan 2026-10-15-002 U5/U6: the Approvals tab in lanes
-           (My team, Decided by me, HR, IT); the Timesheets tab as Waiting on
-           you and Waiting on HR, with HR's oversight list below. -->
-      <div
-        v-if="view !== 'all-pending'"
-        v-show="!name || isDesktop || openInQueue"
-        class="min-w-0 lg:flex-1"
-        data-testid="approvals-queue"
-      >
-        <!-- MH-09: oversight-only (HR User) has no personal queue to show, so
-             the page leads with All pending timesheets instead of an empty
-             "waiting on you" card. -->
-        <AsyncState
-          v-if="!(view === 'timesheets' && oversightOnly)"
-          section="approvals-queue"
-          :resource="queue"
-          :loading="queue.loading && !queue.data"
-          :empty="!tabRows.length && !decidedRows.length"
-          :empty-title="
-            searching
-              ? `No approvals match “${search}”`
-              : view === 'timesheets' ? 'No timesheets waiting on you' : 'Nothing waiting on you'
-          "
-          :empty-body="
-            searching
-              ? 'Nothing waiting on you and nothing you have decided matches. Try a name, a leave type or a record number.'
-              : view === 'timesheets'
-                ? 'Weeks your team sends for approval appear here.'
-                : 'Leave, attendance, change requests and requests waiting on you appear here.'
-          "
-          :skeleton-rows="3"
-        >
-          <!-- R2: with every pending lane empty, the empty copy sits above
-               the Decided disclosure. -->
-          <p
-            v-if="!owedTabRows.length"
-            class="surface-inset mb-6 p-4 text-sm text-ink-gray-7"
+          <AsyncState
+            section="approvals-all-pending"
+            :resource="allPending"
+            :empty="!allPending.data?.count"
+            :empty-title="overdueOnly ? 'Nothing overdue' : `Nothing pending in ${session.employee?.company || 'your company'}`"
+            empty-body="Leave, attendance, change requests and requests waiting on someone appear here, grouped by who owes the decision."
+            :skeleton-rows="3"
           >
-            <template v-if="searching">
-              Nothing waiting on you matches “{{ search }}”.
-            </template>
-            <template v-else>
-              Nothing waiting on you.
-            </template>
-          </p>
-          <!-- KTD13: keyboard triage listens here and nowhere else, so a key
-               typed outside the list is just a key. -->
-          <div
-            ref="queueList"
-            class="focus:outline-none"
-            tabindex="-1"
-            data-testid="approvals-list"
-            @keydown="onQueueKey"
-          >
-            <section
-              v-for="lane in lanes"
-              :key="lane.key"
-              class="mb-8"
-              :data-testid="`lane-${lane.key}`"
-              :data-lane="lane.key"
+            <p
+              v-if="allPending.data.total_is_capped"
+              class="mb-3 text-sm text-ink-amber-3"
             >
-              <!-- KTD8: the last 14 days of this caller's own decisions,
-                   collapsed. Directly after My team, or first without it.
-                   Searched: every matching decision, of any age, open. -->
-              <template v-if="lane.key === 'decided'">
-                <button
-                  type="button"
-                  class="flex min-h-11 w-full cursor-pointer items-center gap-2 text-left"
-                  :aria-expanded="decidedOpen"
-                  aria-controls="approvals-decided-list"
-                  data-testid="decided-toggle"
-                  @click="decidedOpen = !decidedOpen"
-                >
-                  <Icon
-                    name="chevronRight"
-                    class="shrink-0 text-ink-gray-5 transition-transform duration-200"
-                    :class="decidedOpen ? 'rotate-90' : ''"
-                  />
-                  <span class="label">{{ lane.title }}</span>
-                  <span class="text-sm text-ink-gray-5">
-                    {{ searching ? 'all time' : 'last 14 days' }} ·
-                    <span class="tabular">{{ decidedRows.length }}{{ searching && queue.data?.decided_is_capped ? '+' : '' }}</span>
-                  </span>
-                </button>
+              Showing the oldest 500. Narrow by approver.
+            </p>
+            <div class="space-y-6">
+              <section
+                v-for="group in allPending.data.groups"
+                :key="group.key"
+                data-testid="overdue-group"
+              >
+                <h2 class="label mb-2">
+                  {{ group.approver_name }}
+                  <span
+                    v-if="group.is_you"
+                    class="text-ink-gray-5"
+                  >(You)</span>
+                  <span class="tabular text-ink-gray-5">{{ group.count }}</span>
+                  <span
+                    v-if="group.reason && group.reason !== 'none'"
+                    class="ml-1 text-ink-amber-3"
+                  >{{ APPROVER_REASON_TEXT[group.reason] }}</span>
+                </h2>
                 <ul
-                  v-show="decidedOpen"
-                  id="approvals-decided-list"
-                  class="mt-2 space-y-2"
+                  class="space-y-2"
+                  :class="group.items.length > OVERDUE_VISIBLE_ROWS ? 'scroll-queue max-h-[19.5rem]' : ''"
+                  :tabindex="group.items.length > OVERDUE_VISIBLE_ROWS ? 0 : undefined"
+                  :aria-label="group.items.length > OVERDUE_VISIBLE_ROWS ? `${group.approver_name}, scrollable` : undefined"
                 >
                   <li
-                    v-for="row in decidedRows"
-                    :key="row.id"
-                    class="surface-card elev-1 flex items-center gap-3 p-3"
-                    data-testid="decided-row"
-                    :data-decided-name="row.name"
+                    v-for="item in group.items"
+                    :key="item.route_kind + item.name"
+                    data-testid="overdue-row"
+                    :data-overdue-name="item.name"
                   >
-                    <Avatar
-                      class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-gray-2 text-xs font-bold text-ink-gray-7"
-                      :photo-url="row.photo_url"
-                      :initials="row.initials"
-                      :size="32"
-                    />
-                    <p class="min-w-0 flex-1 truncate text-sm text-ink-gray-7">
-                      {{ row.employee_name }} · {{ row.label }}
-                      <template v-if="row.from_date">
-                        · {{ formatDateRange(row.from_date, row.to_date) }}
-                      </template>
-                      <span
-                        v-if="searching && row.decided_on"
-                        class="block text-xs text-ink-gray-5"
-                      >Decided {{ formatDate(row.decided_on) }}</span>
-                    </p>
-                    <StatusBadge
-                      :kind="row.kind"
-                      :status="row.status"
-                      :docstatus="row.docstatus"
-                    />
+                    <!-- Plan 2026-10-19-001 U9 (R27): the row opens the decision
+                       panel beside the list, where HR decides it like any
+                       other; the caller's own item is said, not linked. -->
+                    <component
+                      :is="item.can_decide ? 'router-link' : 'div'"
+                      :data-decidable="item.can_decide ? '' : undefined"
+                      :to="
+                        item.can_decide
+                          ? {
+                            name: 'ApprovalDetail',
+                            params: { kind: item.route_kind, name: item.name },
+                            query: { ...route.query, view: 'all-pending', overdue: overdueOnly ? '1' : undefined },
+                          }
+                          : undefined
+                      "
+                      class="surface-card elev-1 flex min-h-14 min-w-0 items-center gap-3 px-3"
+                      :class="[
+                        item.can_decide ? 'hover:bg-surface-gray-2' : '',
+                        item.name === name ? 'ring-2 ring-outline-gray-4' : '',
+                      ]"
+                      :aria-current="item.name === name ? 'true' : undefined"
+                    >
+                      <span class="min-w-0 flex-1">
+                        <span class="block truncate text-sm font-medium text-ink-gray-9">{{ item.employee_name }} · {{ item.title }}</span>
+                        <span class="block truncate text-xs text-ink-gray-5">
+                          {{ item.kind }}
+                          <template v-if="item.overdue"> · Overdue</template>
+                          <template v-if="item.is_own"> · your own request, so you can't decide it</template>
+                        </span>
+                      </span>
+                      <span class="tabular shrink-0 text-right text-sm text-ink-gray-9">
+                        {{ item.since_unknown ? 'Since unknown' : `${item.age_days} days` }}
+                        <span class="block text-xs text-ink-gray-5">limit {{ item.threshold_days }}</span>
+                      </span>
+                    </component>
                   </li>
                 </ul>
+              </section>
+            </div>
+          </AsyncState>
+        </section>
+
+        <!-- The queue. Plan 2026-10-15-002 U5/U6: the Approvals tab in lanes
+           (My team, Decided by me, HR, IT); the Timesheets tab as Waiting on
+           you and Waiting on HR, with HR's oversight list below. -->
+        <div
+          v-if="view !== 'all-pending'"
+          v-show="!name || isDesktop || openInQueue"
+          class="min-w-0 lg:flex-1"
+          data-testid="approvals-queue"
+        >
+          <!-- MH-09: oversight-only (HR User) has no personal queue to show, so
+             the page leads with All pending timesheets instead of an empty
+             "waiting on you" card. -->
+          <AsyncState
+            v-if="!(view === 'timesheets' && oversightOnly)"
+            section="approvals-queue"
+            :resource="queue"
+            :loading="queue.loading && !queue.data"
+            :empty="!tabRows.length && !decidedRows.length"
+            :empty-title="
+              searching
+                ? `No approvals match “${search}”`
+                : view === 'timesheets' ? 'No timesheets waiting on you' : 'Nothing waiting on you'
+            "
+            :empty-body="
+              searching
+                ? 'Nothing waiting on you and nothing you have decided matches. Try a name, a leave type or a record number.'
+                : view === 'timesheets'
+                  ? 'Weeks your team sends for approval appear here.'
+                  : 'Leave, attendance, change requests and requests waiting on you appear here.'
+            "
+            :skeleton-rows="3"
+          >
+            <!-- R2: with every pending lane empty, the empty copy sits above
+               the Decided disclosure. -->
+            <p
+              v-if="!owedTabRows.length"
+              class="surface-inset mb-6 p-4 text-sm text-ink-gray-7"
+            >
+              <template v-if="searching">
+                Nothing waiting on you matches “{{ search }}”.
               </template>
               <template v-else>
-                <!-- Plan 2026-10-31-001 R23: manager-stage leave HR may decide
+                Nothing waiting on you.
+              </template>
+            </p>
+            <!-- KTD13: keyboard triage listens here and nowhere else, so a key
+               typed outside the list is just a key. -->
+            <div
+              ref="queueList"
+              class="focus:outline-none"
+              tabindex="-1"
+              data-testid="approvals-list"
+              @keydown="onQueueKey"
+            >
+              <section
+                v-for="lane in lanes"
+                :key="lane.key"
+                class="mb-8"
+                :data-testid="`lane-${lane.key}`"
+                :data-lane="lane.key"
+              >
+                <!-- KTD8: the last 14 days of this caller's own decisions,
+                   collapsed. Directly after My team, or first without it.
+                   Searched: every matching decision, of any age, open. -->
+                <template v-if="lane.key === 'decided'">
+                  <button
+                    type="button"
+                    class="flex min-h-11 w-full cursor-pointer items-center gap-2 text-left"
+                    :aria-expanded="decidedOpen"
+                    aria-controls="approvals-decided-list"
+                    data-testid="decided-toggle"
+                    @click="decidedOpen = !decidedOpen"
+                  >
+                    <Icon
+                      name="chevronRight"
+                      class="shrink-0 text-ink-gray-5 transition-transform duration-200"
+                      :class="decidedOpen ? 'rotate-90' : ''"
+                    />
+                    <span class="label">{{ lane.title }}</span>
+                    <span class="text-sm text-ink-gray-5">
+                      {{ searching ? 'all time' : 'last 14 days' }} ·
+                      <span class="tabular">{{ decidedRows.length }}{{ searching && queue.data?.decided_is_capped ? '+' : '' }}</span>
+                    </span>
+                  </button>
+                  <ul
+                    v-show="decidedOpen"
+                    id="approvals-decided-list"
+                    class="mt-2 space-y-2"
+                  >
+                    <li
+                      v-for="row in decidedRows"
+                      :key="row.id"
+                      class="surface-card elev-1 flex items-center gap-3 p-3"
+                      data-testid="decided-row"
+                      :data-decided-name="row.name"
+                    >
+                      <Avatar
+                        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-gray-2 text-xs font-bold text-ink-gray-7"
+                        :photo-url="row.photo_url"
+                        :initials="row.initials"
+                        :size="32"
+                      />
+                      <p class="min-w-0 flex-1 truncate text-sm text-ink-gray-7">
+                        {{ row.employee_name }} · {{ row.label }}
+                        <template v-if="row.from_date">
+                          · {{ formatDateRange(row.from_date, row.to_date) }}
+                        </template>
+                        <span
+                          v-if="searching && row.decided_on"
+                          class="block text-xs text-ink-gray-5"
+                        >Decided {{ formatDate(row.decided_on) }}</span>
+                      </p>
+                      <StatusBadge
+                        :kind="row.kind"
+                        :status="row.status"
+                        :docstatus="row.docstatus"
+                      />
+                    </li>
+                  </ul>
+                </template>
+                <template v-else>
+                  <!-- Plan 2026-10-31-001 R23: manager-stage leave HR may decide
                      but is not waiting on. Quieter than HR's own work and
                      collapsed; counted nowhere. -->
-                <button
-                  v-if="lane.key === 'with-managers'"
-                  type="button"
-                  class="mb-2 flex min-h-11 w-full cursor-pointer items-center gap-2 text-left"
-                  :aria-expanded="withManagersOpen"
-                  aria-controls="approvals-with-managers"
-                  data-testid="with-managers-toggle"
-                  data-lane-heading
-                  @click="withManagersOpen = !withManagersOpen"
-                >
-                  <Icon
-                    name="chevronRight"
-                    class="shrink-0 text-ink-gray-5 transition-transform duration-200"
-                    :class="withManagersOpen ? 'rotate-90' : ''"
-                  />
-                  <span class="label">{{ lane.title }}</span>
-                  <span class="tabular text-sm text-ink-gray-5">({{ lane.rows.length }})</span>
-                </button>
-                <div
-                  v-else
-                  class="relative mb-3 flex flex-wrap items-center gap-2"
-                >
-                  <!-- KTD16: focus lands here when the lane's last row leaves. -->
-                  <h2
-                    class="text-base font-semibold text-ink-gray-9 focus:outline-none"
-                    tabindex="-1"
+                  <button
+                    v-if="lane.key === 'with-managers'"
+                    type="button"
+                    class="mb-2 flex min-h-11 w-full cursor-pointer items-center gap-2 text-left"
+                    :aria-expanded="withManagersOpen"
+                    aria-controls="approvals-with-managers"
+                    data-testid="with-managers-toggle"
                     data-lane-heading
+                    @click="withManagersOpen = !withManagersOpen"
                   >
-                    {{ lane.title }}
-                    <span class="tabular text-sm font-normal text-ink-gray-5">{{ lane.rows.length }}</span>
-                  </h2>
-                  <!-- KTD13 / MH-06: the opt-in, beside the first lane only. -->
-                  <template v-if="canBulkSelect && lane.key === firstPendingLane">
-                    <button
-                      type="button"
-                      class="ml-auto inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded px-2 text-sm text-ink-gray-6 hover:bg-surface-gray-2"
-                      :aria-expanded="shortcutsOpen"
-                      aria-controls="approvals-shortcuts"
-                      data-testid="shortcuts-hint"
-                      @click="shortcutsOpen = !shortcutsOpen"
+                    <Icon
+                      name="chevronRight"
+                      class="shrink-0 text-ink-gray-5 transition-transform duration-200"
+                      :class="withManagersOpen ? 'rotate-90' : ''"
+                    />
+                    <span class="label">{{ lane.title }}</span>
+                    <span class="tabular text-sm text-ink-gray-5">({{ lane.rows.length }})</span>
+                  </button>
+                  <div
+                    v-else
+                    class="relative mb-3 flex flex-wrap items-center gap-2"
+                  >
+                    <!-- KTD16: focus lands here when the lane's last row leaves. -->
+                    <h2
+                      class="text-base font-semibold text-ink-gray-9 focus:outline-none"
+                      tabindex="-1"
+                      data-lane-heading
                     >
-                      Keyboard shortcuts
-                      <span class="text-ink-gray-5">{{ shortcutsOn ? 'on' : 'off' }}</span>
-                    </button>
-                    <div
-                      v-if="shortcutsOpen"
-                      id="approvals-shortcuts"
-                      class="surface-card elev-2 absolute right-0 top-full z-10 mt-1 w-72 p-3 text-sm"
-                      role="group"
-                      aria-label="Keyboard shortcuts"
-                      @keydown.esc.stop="shortcutsOpen = false"
-                    >
-                      <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-ink-gray-7">
-                        <dt class="tabular font-medium text-ink-gray-9">
-                          j / k
-                        </dt>
-                        <dd>Next / previous row</dd>
-                        <dt class="tabular font-medium text-ink-gray-9">
-                          x
-                        </dt>
-                        <dd>Select the row</dd>
-                        <dt class="tabular font-medium text-ink-gray-9">
-                          Enter
-                        </dt>
-                        <dd>Open it</dd>
-                        <dt class="tabular font-medium text-ink-gray-9">
-                          a
-                        </dt>
-                        <dd>Approve, after the confirm</dd>
-                      </dl>
-                      <p class="mt-2 text-xs text-ink-gray-5">
-                        Keys work only while focus is in the list.
-                      </p>
+                      {{ lane.title }}
+                      <span class="tabular text-sm font-normal text-ink-gray-5">{{ lane.rows.length }}</span>
+                    </h2>
+                    <!-- KTD13 / MH-06: the opt-in, beside the first lane only. -->
+                    <template v-if="canBulkSelect && lane.key === firstPendingLane">
                       <button
+                        :ref="(el) => (shortcutsTrigger = el)"
                         type="button"
-                        role="switch"
-                        class="mt-2 flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 text-left font-medium text-ink-gray-9"
-                        :aria-checked="shortcutsOn ? 'true' : 'false'"
-                        data-testid="shortcuts-toggle"
-                        @click="toggleShortcuts"
+                        class="ml-auto inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded px-2 text-sm text-ink-gray-6 hover:bg-surface-gray-2"
+                        :aria-expanded="shortcutsOpen"
+                        aria-controls="approvals-shortcuts"
+                        data-testid="shortcuts-hint"
+                        @click="shortcutsOpen = !shortcutsOpen"
                       >
-                        Use keyboard shortcuts
-                        <span
-                          class="flex h-6 w-10 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200"
-                          :class="shortcutsOn ? 'justify-end bg-heading' : 'justify-start bg-surface-gray-3'"
-                          aria-hidden="true"
-                        >
-                          <span class="h-5 w-5 rounded-full bg-white" />
-                        </span>
+                        Keyboard shortcuts
+                        <span class="text-ink-gray-5">{{ shortcutsOn ? 'on' : 'off' }}</span>
                       </button>
-                    </div>
-                  </template>
-                </div>
-                <!-- R23: the With managers rows are not rendered while it is
-                     collapsed, so keyboard triage never walks hidden rows. -->
-                <div :id="lane.key === 'with-managers' ? 'approvals-with-managers' : undefined">
-                  <template v-if="lane.key !== 'with-managers' || withManagersOpen">
-                    <p
-                      v-if="lane.key === 'with-managers'"
-                      class="mb-3 text-sm text-ink-gray-5"
-                    >
-                      Still with their manager, so not counted as yours. Open one to decide it for them.
-                    </p>
-                    <!-- Plan 2026-10-04-003 U7 (R13, R19): inside a lane, oldest waiting
-                 first -- change requests (never batchable), the rows the
-                 server flagged, and everything else. -->
-                    <section
-                      v-for="section in lane.sections"
-                      :key="section.key"
-                      class="mb-6"
-                      :data-testid="`queue-section-${section.key}`"
-                    >
                       <div
-                        v-if="section.title"
-                        class="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1"
+                        v-if="shortcutsOpen"
+                        id="approvals-shortcuts"
+                        :ref="(el) => (shortcutsPanel = el)"
+                        class="surface-card elev-2 absolute right-0 top-full z-10 mt-1 w-72 p-3 text-sm"
+                        role="group"
+                        aria-label="Keyboard shortcuts"
                       >
-                        <!-- MH-06 / HR-12: select the whole of Looks normal. -->
+                        <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-ink-gray-7">
+                          <dt class="tabular font-medium text-ink-gray-9">
+                            j / k
+                          </dt>
+                          <dd>Next / previous row</dd>
+                          <dt class="tabular font-medium text-ink-gray-9">
+                            x
+                          </dt>
+                          <dd>Select the row</dd>
+                          <dt class="tabular font-medium text-ink-gray-9">
+                            Enter
+                          </dt>
+                          <dd>Open it</dd>
+                          <dt class="tabular font-medium text-ink-gray-9">
+                            a
+                          </dt>
+                          <dd>Approve, after the confirm</dd>
+                        </dl>
+                        <p class="mt-2 text-xs text-ink-gray-5">
+                          Keys work only while focus is in the list.
+                        </p>
                         <button
-                          v-if="section.key === 'normal' && canBulkSelect && selectableCount(section.rows) > 1"
                           type="button"
-                          role="checkbox"
-                          class="-my-2 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center"
-                          :aria-checked="ARIA_CHECKED[selectAllState(section.rows)]"
-                          :aria-label="`Select all ${selectableCount(section.rows)} that look normal`"
-                          data-testid="select-all-normal"
-                          @click="toggleAll(section.rows)"
+                          role="switch"
+                          class="mt-2 flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 text-left font-medium text-ink-gray-9"
+                          :aria-checked="shortcutsOn ? 'true' : 'false'"
+                          data-testid="shortcuts-toggle"
+                          @click="toggleShortcuts"
                         >
+                          Use keyboard shortcuts
                           <span
-                            class="flex h-5 w-5 items-center justify-center rounded border"
-                            :class="selectAllState(section.rows) === 'none' ? 'border-outline-gray-3' : 'border-heading bg-heading text-white'"
+                            class="flex h-6 w-10 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200"
+                            :class="shortcutsOn ? 'justify-end bg-heading' : 'justify-start bg-[color:var(--ink-gray-5)]'"
                             aria-hidden="true"
                           >
-                            <Icon
-                              v-if="selectAllState(section.rows) === 'all'"
-                              name="check"
-                              class="h-3 w-3"
-                            />
-                            <span
-                              v-else-if="selectAllState(section.rows) === 'some'"
-                              class="h-0.5 w-2.5 rounded bg-white"
-                            />
+                            <span class="h-5 w-5 rounded-full bg-white" />
                           </span>
                         </button>
-                        <h3 class="label">
-                          {{ section.title }}
-                          <span class="tabular text-ink-gray-5">{{ section.rows.length }}</span>
-                        </h3>
-                        <!-- MH-04: the clean lane in two taps, at every width. The
-                         batch is the lane's own eligible rows, never the
-                         checkboxes, and it always goes through the confirm. -->
-                        <Button
-                          v-if="section.key === 'normal' && approveAllLabel(laneBatch(lane.key))"
-                          class="ml-auto"
-                          variant="subtle"
-                          theme="green"
-                          data-testid="approve-all"
-                          @click="openConfirm({ type: 'lane', lane: lane.key })"
-                        >
-                          {{ approveAllLabel(laneBatch(lane.key)) }}
-                        </Button>
                       </div>
+                    </template>
+                  </div>
+                  <!-- R23: the With managers rows are not rendered while it is
+                     collapsed, so keyboard triage never walks hidden rows. -->
+                  <div :id="lane.key === 'with-managers' ? 'approvals-with-managers' : undefined">
+                    <template v-if="lane.key !== 'with-managers' || withManagersOpen">
                       <p
-                        v-if="section.note"
-                        class="mb-2 text-sm text-ink-gray-5"
+                        v-if="lane.key === 'with-managers'"
+                        class="mb-3 text-sm text-ink-gray-5"
                       >
-                        {{ section.note }}
+                        Still with their manager, so not counted as yours. Open one to decide it for them.
                       </p>
-
-                      <!-- R14: one header per person, their oldest item leading. -->
-                      <div
-                        v-for="group in groupByPerson(section.rows)"
-                        :key="group.employee"
-                        class="mb-4"
-                        :data-testid="`person-group-${section.key}`"
-                        :data-person="group.employee_name"
+                      <!-- Plan 2026-10-04-003 U7 (R13, R19): inside a lane, oldest waiting
+                 first -- change requests (never batchable), the rows the
+                 server flagged, and everything else. -->
+                      <section
+                        v-for="section in lane.sections"
+                        :key="section.key"
+                        class="mb-6"
+                        :data-testid="`queue-section-${section.key}`"
                       >
-                        <div class="mb-1.5 flex items-center gap-2 px-1">
-                          <!-- HR-12: one person's clean rows together. -->
+                        <div
+                          v-if="section.title"
+                          class="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1"
+                        >
+                          <!-- MH-06 / HR-12: select the whole of Looks normal. -->
                           <button
-                            v-if="section.key === 'normal' && canBulkSelect && selectableCount(group.rows) > 1"
+                            v-if="section.key === 'normal' && canBulkSelect && selectableCount(section.rows) > 1"
                             type="button"
                             role="checkbox"
-                            class="-my-2 -ml-1 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center"
-                            :aria-checked="ARIA_CHECKED[selectAllState(group.rows)]"
-                            :aria-label="`Select all of ${group.employee_name}'s ${selectableCount(group.rows)}`"
-                            data-testid="select-all-person"
-                            @click="toggleAll(group.rows)"
+                            class="-my-2 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center"
+                            :aria-checked="ARIA_CHECKED[selectAllState(section.rows)]"
+                            :aria-label="`Select all ${selectableCount(section.rows)} that look normal`"
+                            data-testid="select-all-normal"
+                            @click="toggleAll(section.rows)"
                           >
                             <span
                               class="flex h-5 w-5 items-center justify-center rounded border"
-                              :class="selectAllState(group.rows) === 'none' ? 'border-outline-gray-3' : 'border-heading bg-heading text-white'"
+                              :class="selectAllState(section.rows) === 'none' ? 'border-[color:var(--ink-gray-5)]' : 'border-heading bg-heading text-white'"
                               aria-hidden="true"
                             >
                               <Icon
-                                v-if="selectAllState(group.rows) === 'all'"
+                                v-if="selectAllState(section.rows) === 'all'"
                                 name="check"
                                 class="h-3 w-3"
                               />
                               <span
-                                v-else-if="selectAllState(group.rows) === 'some'"
+                                v-else-if="selectAllState(section.rows) === 'some'"
                                 class="h-0.5 w-2.5 rounded bg-white"
                               />
                             </span>
                           </button>
-                          <Avatar
-                            class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface-gray-2 text-[10px] font-bold text-ink-gray-7"
-                            :photo-url="group.photo_url"
-                            :initials="group.initials"
-                            :size="24"
-                          />
-                          <span class="min-w-0 truncate text-sm font-medium text-ink-gray-9">
-                            {{ group.employee_name }}
-                          </span>
-                          <!-- MH-07: with one row, the row already says how long. -->
-                          <span class="tabular text-xs text-ink-gray-5">
-                            {{ group.rows.length }} {{ group.rows.length === 1 ? 'item' : 'items' }}
-                            <template v-if="group.rows.length > 1 && ageLabel(group.oldest)">
-                              · waiting {{ ageLabel(group.oldest) }}
-                            </template>
-                          </span>
-                        </div>
-
-                        <ul class="space-y-2">
-                          <li
-                            v-for="row in group.rows"
-                            :key="row.id"
-                            class="surface-card elev-1"
-                            :class="row.name === name ? 'ring-2 ring-field' : ''"
-                            data-testid="approval-row"
-                            :data-approval-kind="row.kind"
-                            :data-approval-name="row.name"
+                          <h3 class="label">
+                            {{ section.title }}
+                            <span class="tabular text-ink-gray-5">{{ section.rows.length }}</span>
+                          </h3>
+                          <!-- MH-04: the clean lane in two taps, at every width. The
+                         batch is the lane's own eligible rows, never the
+                         checkboxes, and it always goes through the confirm. -->
+                          <Button
+                            v-if="section.key === 'normal' && approveAllLabel(laneBatch(lane.key))"
+                            class="ml-auto h-auto min-h-7 max-w-full py-1 [&_span]:!overflow-visible [&_span]:!whitespace-normal"
+                            variant="subtle"
+                            theme="green"
+                            data-testid="approve-all"
+                            @click="openConfirm({ type: 'lane', lane: lane.key })"
                           >
-                            <div class="flex items-stretch">
-                              <!-- R17: selection exists only in Looks normal, only for
+                            {{ approveAllLabel(laneBatch(lane.key)) }}
+                          </Button>
+                        </div>
+                        <p
+                          v-if="section.note"
+                          class="mb-2 text-sm text-ink-gray-5"
+                        >
+                          {{ section.note }}
+                        </p>
+
+                        <!-- R14: one header per person, their oldest item leading. -->
+                        <div
+                          v-for="group in section.groups"
+                          :key="group.employee"
+                          class="mb-4"
+                          :data-testid="`person-group-${section.key}`"
+                          :data-person="group.employee_name"
+                        >
+                          <div class="mb-1.5 flex items-center gap-2 px-1">
+                            <!-- HR-12: one person's clean rows together. -->
+                            <button
+                              v-if="section.key === 'normal' && canBulkSelect && selectableCount(group.rows) > 1"
+                              type="button"
+                              role="checkbox"
+                              class="-my-2 -ml-1 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center"
+                              :aria-checked="ARIA_CHECKED[selectAllState(group.rows)]"
+                              :aria-label="`Select all of ${group.employee_name}'s ${selectableCount(group.rows)}`"
+                              data-testid="select-all-person"
+                              @click="toggleAll(group.rows)"
+                            >
+                              <span
+                                class="flex h-5 w-5 items-center justify-center rounded border"
+                                :class="selectAllState(group.rows) === 'none' ? 'border-[color:var(--ink-gray-5)]' : 'border-heading bg-heading text-white'"
+                                aria-hidden="true"
+                              >
+                                <Icon
+                                  v-if="selectAllState(group.rows) === 'all'"
+                                  name="check"
+                                  class="h-3 w-3"
+                                />
+                                <span
+                                  v-else-if="selectAllState(group.rows) === 'some'"
+                                  class="h-0.5 w-2.5 rounded bg-white"
+                                />
+                              </span>
+                            </button>
+                            <Avatar
+                              class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface-gray-2 text-[0.625rem] font-bold text-ink-gray-7"
+                              :photo-url="group.photo_url"
+                              :initials="group.initials"
+                              :size="24"
+                            />
+                            <span class="min-w-0 truncate text-sm font-medium text-ink-gray-9">
+                              {{ group.employee_name }}
+                            </span>
+                            <!-- MH-07: with one row, the row already says how long. -->
+                            <span class="tabular text-xs text-ink-gray-5">
+                              {{ group.rows.length }} {{ group.rows.length === 1 ? 'item' : 'items' }}
+                              <template v-if="group.rows.length > 1 && ageLabel(group.oldest)">
+                                · waiting {{ ageLabel(group.oldest) }}
+                              </template>
+                            </span>
+                          </div>
+
+                          <ul class="space-y-2">
+                            <li
+                              v-for="row in group.rows"
+                              :key="row.id"
+                              class="surface-card elev-1"
+                              :class="row.name === name ? 'ring-2 ring-field' : ''"
+                              data-testid="approval-row"
+                              :data-approval-kind="row.kind"
+                              :data-approval-name="row.name"
+                            >
+                              <div class="flex items-stretch">
+                                <!-- R17: selection exists only in Looks normal, only for
                            the two kinds the batch takes, and only while the
                            server still calls the row clean. -->
-                              <button
-                                v-if="section.key === 'normal' && canBulkSelect"
-                                type="button"
-                                class="flex w-11 shrink-0 cursor-pointer items-center justify-center border-r border-outline-gray-2"
-                                :class="selectable(row) ? '' : 'cursor-default'"
-                                :aria-label="isSelected(row) ? `Unselect ${rowSummary(row)}` : `Select ${rowSummary(row)}`"
-                                :aria-pressed="isSelected(row)"
-                                :data-testid="`bulk-check-${row.kind}`"
-                                :tabindex="selectable(row) ? 0 : -1"
-                                @click.stop="toggleBulk(row)"
-                              >
-                                <!-- A row the batch can't take keeps the column and its
-                                 rule, so every avatar in the lane lines up; only
-                                 the box is hidden. -->
-                                <span
-                                  class="flex h-5 w-5 items-center justify-center rounded border"
-                                  :class="[
-                                    isSelected(row) ? 'border-heading bg-heading text-white' : 'border-outline-gray-3',
-                                    selectable(row) ? '' : 'invisible',
-                                  ]"
-                                  aria-hidden="true"
+                                <button
+                                  v-if="section.key === 'normal' && canBulkSelect && selectable(row)"
+                                  type="button"
+                                  class="flex w-11 shrink-0 cursor-pointer items-center justify-center border-r border-outline-gray-2"
+                                  :aria-label="`Select ${rowSummary(row)}`"
+                                  :aria-pressed="isSelected(row)"
+                                  :data-testid="`bulk-check-${row.kind}`"
+                                  @click.stop="toggleBulk(row)"
                                 >
-                                  <Icon
-                                    v-if="isSelected(row)"
-                                    name="check"
-                                    class="h-3 w-3"
-                                  />
-                                </span>
-                              </button>
-
-                              <button
-                                type="button"
-                                class="flex w-full min-w-0 cursor-pointer items-center gap-3 p-3 text-left"
-                                data-row-toggle
-                                :aria-expanded="row.name === name"
-                                @click="row.name === name ? closeDetail() : open(row)"
-                              >
-                                <Avatar
-                                  class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-green-2 text-sm font-bold text-ink-green-3"
-                                  :photo-url="row.photo_url"
-                                  :initials="row.initials"
-                                  :size="40"
+                                  <span
+                                    class="flex h-5 w-5 items-center justify-center rounded border"
+                                    :class="isSelected(row) ? 'border-heading bg-heading text-white' : 'border-[color:var(--ink-gray-5)]'"
+                                    aria-hidden="true"
+                                  >
+                                    <Icon
+                                      v-if="isSelected(row)"
+                                      name="check"
+                                      class="h-3 w-3"
+                                    />
+                                  </span>
+                                </button>
+                                <!-- A row the batch can't take keeps the column and its
+                                   rule, so every avatar in the lane lines up; it
+                                   just has no control. -->
+                                <span
+                                  v-else-if="section.key === 'normal' && canBulkSelect"
+                                  class="w-11 shrink-0 border-r border-outline-gray-2"
+                                  aria-hidden="true"
                                 />
 
-                                <span class="min-w-0 flex-1">
-                                  <span class="flex min-w-0 items-center gap-2">
-                                    <KindTag :row="row" />
-                                    <span class="min-w-0 truncate font-medium text-ink-gray-9">
-                                      {{ row.employee_name }}
-                                    </span>
-                                    <!-- P4-R11. One queue, two hats. The chip is a word, not
+                                <button
+                                  type="button"
+                                  class="flex w-full min-w-0 cursor-pointer flex-wrap items-center gap-3 p-3 text-left"
+                                  data-row-toggle
+                                  :aria-expanded="row.name === name"
+                                  @click="row.name === name ? closeDetail() : open(row)"
+                                >
+                                  <Avatar
+                                    class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-surface-green-2 text-sm font-bold text-ink-green-3"
+                                    :photo-url="row.photo_url"
+                                    :initials="row.initials"
+                                    :size="40"
+                                  />
+
+                                  <span class="min-w-0 flex-1 basis-40">
+                                    <span class="flex min-w-0 flex-wrap items-center gap-x-2">
+                                      <KindTag :row="row" />
+                                      <span class="min-w-0 truncate font-medium text-ink-gray-9">
+                                        {{ row.employee_name }}
+                                      </span>
+                                      <!-- P4-R11. One queue, two hats. The chip is a word, not
                                  a tint, because it is the only thing that says whether
                                  this row is HR's work or this manager's own. -->
-                                    <span
-                                      v-if="showsHrChip(row)"
-                                      class="shrink-0 rounded-full bg-surface-gray-2 px-2 py-0.5 text-xs font-bold text-ink-gray-7"
-                                      data-testid="hr-chip"
-                                    >HR</span>
-                                  </span>
-                                  <!-- MH-02: on a phone the dates are why the row is
+                                      <span
+                                        v-if="showsHrChip(row)"
+                                        class="shrink-0 rounded-full bg-surface-gray-2 px-2 py-0.5 text-xs font-bold text-ink-gray-7"
+                                        data-testid="hr-chip"
+                                      >HR</span>
+                                    </span>
+                                    <!-- MH-02: on a phone the dates are why the row is
                                    read, so the summary wraps there rather than
                                    cutting them off; wider screens have room. -->
-                                  <span class="block break-words text-sm text-ink-gray-6 sm:truncate">
-                                    {{ rowSummary(row) }}
-                                  </span>
-                                  <span
-                                    v-if="row.kind === 'timesheet' && row.expected_hours != null"
-                                    class="tabular block text-xs text-ink-gray-5"
-                                  >
-                                    {{ trimNumber(row.total_hours) }} of
-                                    {{ trimNumber(row.expected_hours) }} h expected
-                                  </span>
-                                  <span
-                                    v-if="row.kind === 'leave' && row.balance_after != null"
-                                    class="block text-xs text-ink-gray-5"
-                                  >
-                                    Balance after:
-                                    <span class="tabular">{{ trimNumber(row.balance_after) }}</span>
-                                    <template v-if="row.overlap_count">
-                                      · {{ row.overlap_count }}
-                                      {{ row.overlap_count === 1 ? 'other person is' : 'other people are' }} off then
-                                    </template>
-                                  </span>
-                                  <!-- R16: the flags in words, never colour alone. -->
-                                  <span
-                                    v-if="row.needs_look"
-                                    class="mt-1 flex flex-wrap gap-1"
-                                    data-testid="flag-chips"
-                                  >
+                                    <span class="block break-words text-sm text-ink-gray-6 sm:truncate">
+                                      {{ rowSummary(row) }}
+                                    </span>
                                     <span
-                                      v-for="flag in flagLabels(row)"
-                                      :key="flag"
-                                      class="rounded-full bg-surface-amber-1 px-2 py-0.5 text-xs font-medium text-ink-amber-3"
+                                      v-if="row.kind === 'timesheet' && row.expected_hours != null"
+                                      class="tabular block text-xs text-ink-gray-5"
                                     >
-                                      {{ flag }}
+                                      {{ trimNumber(row.total_hours) }} of
+                                      {{ trimNumber(row.expected_hours) }} h expected
+                                    </span>
+                                    <span
+                                      v-if="row.kind === 'leave' && row.balance_after != null"
+                                      class="block text-xs text-ink-gray-5"
+                                    >
+                                      Balance after:
+                                      <span class="tabular">{{ trimNumber(row.balance_after) }}</span>
+                                      <template v-if="row.overlap_count">
+                                        · {{ row.overlap_count }}
+                                        {{ row.overlap_count === 1 ? 'other person is' : 'other people are' }} off then
+                                      </template>
+                                    </span>
+                                    <!-- R16: the flags in words, never colour alone. -->
+                                    <span
+                                      v-if="row.needs_look"
+                                      class="mt-1 flex flex-wrap gap-1"
+                                      data-testid="flag-chips"
+                                    >
+                                      <span
+                                        v-for="flag in flagLabels(row)"
+                                        :key="flag"
+                                        class="rounded-full bg-surface-amber-1 px-2 py-0.5 text-xs font-medium text-ink-amber-3"
+                                      >
+                                        {{ flag }}
+                                      </span>
+                                    </span>
+                                    <span
+                                      v-if="hrLine(row)"
+                                      class="block truncate text-xs text-ink-gray-5"
+                                      data-testid="hr-line"
+                                    >
+                                      {{ hrLine(row) }}
+                                    </span>
+                                    <!-- Plan 2026-10-18-001 R10: this approver's own row,
+                                   which their account cannot change yet. -->
+                                    <span
+                                      v-if="row.blocked_reason"
+                                      class="block text-xs font-medium text-ink-amber-3"
+                                      data-testid="row-blocked-reason"
+                                    >
+                                      View only: {{ row.blocked_reason }}
+                                    </span>
+                                    <!-- R18: a batch refused this row and it is still
+                                   pending; the reason stays with it. -->
+                                    <span
+                                      v-if="refusedReasons[row.name]"
+                                      class="block text-xs font-medium text-ink-red-4"
+                                      data-testid="bulk-refused-reason"
+                                    >
+                                      Not approved: {{ refusedReasons[row.name] }}
                                     </span>
                                   </span>
-                                  <span
-                                    v-if="hrLine(row)"
-                                    class="block truncate text-xs text-ink-gray-5"
-                                    data-testid="hr-line"
-                                  >
-                                    {{ hrLine(row) }}
-                                  </span>
-                                  <!-- Plan 2026-10-18-001 R10: this approver's own row,
-                                   which their account cannot change yet. -->
-                                  <span
-                                    v-if="row.blocked_reason"
-                                    class="block text-xs font-medium text-ink-amber-3"
-                                    data-testid="row-blocked-reason"
-                                  >
-                                    View only: {{ row.blocked_reason }}
-                                  </span>
-                                  <!-- R18: a batch refused this row and it is still
-                                   pending; the reason stays with it. -->
-                                  <span
-                                    v-if="refusedReasons[row.name]"
-                                    class="block text-xs font-medium text-ink-red-4"
-                                    data-testid="bulk-refused-reason"
-                                  >
-                                    Not approved: {{ refusedReasons[row.name] }}
-                                  </span>
-                                </span>
 
-                                <span class="shrink-0 text-right">
-                                  <span
-                                    class="tabular block font-medium text-ink-gray-9"
-                                    :data-testid="row.kind === 'request' ? 'request-claim' : null"
-                                  >{{ rowAmount(row) }}</span>
-                                  <!-- MH-07: the amount above is the request's; this is
+                                  <span class="shrink-0 text-right">
+                                    <span
+                                      class="tabular block font-medium text-ink-gray-9"
+                                      :data-testid="row.kind === 'request' ? 'request-claim' : null"
+                                    >{{ rowAmount(row) }}</span>
+                                    <!-- MH-07: the amount above is the request's; this is
                                    how long it has waited, and says so. -->
-                                  <span
-                                    v-if="ageLabel(row)"
-                                    class="tabular block text-xs text-ink-gray-5"
-                                  >waiting {{ ageLabel(row) }}</span>
-                                </span>
+                                    <span
+                                      v-if="ageLabel(row)"
+                                      class="tabular block text-xs text-ink-gray-5"
+                                    >waiting {{ ageLabel(row) }}</span>
+                                  </span>
 
-                                <Icon
-                                  v-if="!isDesktop"
-                                  name="chevronRight"
-                                  class="shrink-0 text-ink-gray-4 transition-transform duration-200"
-                                  :class="row.name === name ? 'rotate-90' : ''"
-                                />
-                              </button>
-                            </div>
+                                  <Icon
+                                    v-if="!isDesktop"
+                                    name="chevronRight"
+                                    class="shrink-0 text-ink-gray-4 transition-transform duration-200"
+                                    :class="row.name === name ? 'rotate-90' : ''"
+                                  />
+                                </button>
+                              </div>
 
-                            <!-- Phone: the selected item opens where it is, so the manager
+                              <!-- Phone: the selected item opens where it is, so the manager
                          never loses their place in the queue (P2-U7 step 7). -->
-                            <div
-                              v-if="!isDesktop && row.name === name"
-                              class="border-t border-outline-gray-2 px-3 pb-3"
-                            >
-                              <AsyncState
-                                section="approvals-detail"
-                                class="pt-3"
-                                :resource="detail"
-                                :empty="!detail.data"
-                                empty-title="That request isn't here any more"
-                                empty-body="It may have been withdrawn or already decided."
-                                skeleton="block"
-                                skeleton-height="h-40"
+                              <div
+                                v-if="!isDesktop && row.name === name"
+                                class="border-t border-outline-gray-2 px-3 pb-3"
                               >
-                                <template #error-title>
-                                  We couldn't load this request
-                                </template>
-                                <ApprovalEvidence
-                                  v-if="selected"
-                                  v-bind="evidence"
-                                  v-model:reason="reason"
-                                  v-model:note="note"
-                                  layout="inline"
-                                  @act="decide"
-                                  @close-reason="closeReason"
-                                  @close-note="closeNote"
-                                />
-                              </AsyncState>
-                            </div>
-                          </li>
-                        </ul>
-                      </div>
-                    </section>
-                  </template>
-                </div>
-              </template>
-            </section>
-          </div>
+                                <AsyncState
+                                  section="approvals-detail"
+                                  class="pt-3"
+                                  :resource="detail"
+                                  :empty="!detail.data"
+                                  empty-title="That request isn't here any more"
+                                  empty-body="It may have been withdrawn or already decided."
+                                  skeleton="block"
+                                  skeleton-height="h-40"
+                                >
+                                  <template #error-title>
+                                    We couldn't load this request
+                                  </template>
+                                  <ApprovalEvidence
+                                    v-if="selected"
+                                    v-bind="evidence"
+                                    v-model:reason="reason"
+                                    v-model:note="note"
+                                    layout="inline"
+                                    @act="decide"
+                                    @close-reason="closeReason"
+                                    @close-note="closeNote"
+                                  />
+                                </AsyncState>
+                              </div>
+                            </li>
+                          </ul>
+                        </div>
+                      </section>
+                    </template>
+                  </div>
+                </template>
+              </section>
+            </div>
 
-          <p
-            v-if="overflow"
-            class="mt-3 text-sm text-ink-gray-5"
-          >
-            Showing the <span class="tabular">{{ owedPending.length }}</span> oldest.
-            <span class="tabular">{{ overflow }}</span> more are waiting.
-          </p>
-        </AsyncState>
+            <p
+              v-if="overflow"
+              class="mt-3 text-sm text-ink-gray-5"
+            >
+              Showing the <span class="tabular">{{ owedPending.length }}</span> oldest.
+              <span class="tabular">{{ overflow }}</span> more are waiting.
+            </p>
+          </AsyncState>
 
-        <!-- R6/R9: HR's view of every pending timesheet in their company,
+          <!-- R6/R9: HR's view of every pending timesheet in their company,
              by approver, with Send reminder. -->
-        <TimesheetOversight
-          v-if="view === 'timesheets' && session.canOverseeTimesheets"
-          :class="oversightOnly ? '' : 'mt-8'"
-        />
-      </div>
+          <TimesheetOversight
+            v-if="view === 'timesheets' && session.canOverseeTimesheets"
+            :class="oversightOnly ? '' : 'mt-8'"
+          />
+        </div>
 
-      <!-- Desktop: the full evidence beside the queue. Approve is not on
+        <!-- Desktop: the full evidence beside the queue. Approve is not on
            screen at all until it has loaded, which is the whole of P2-AE6 --
            the decision is only available once the thing being decided is
            visible. -->
-      <aside
-        v-if="name && (isDesktop || view === 'all-pending' || !openInQueue)"
-        class="min-w-0 lg:w-[36rem] lg:shrink-0"
-        data-testid="approval-detail"
-      >
-        <AsyncState
-          section="approvals-detail"
-          :resource="detail"
-          :empty="!detail.data"
-          empty-title="That request isn't here any more"
-          empty-body="It may have been withdrawn or already decided."
-          skeleton="block"
-          skeleton-height="h-80"
+        <aside
+          v-if="name && (isDesktop || view === 'all-pending' || !openInQueue)"
+          class="min-w-0 lg:w-[36rem] lg:shrink-0"
+          data-testid="approval-detail"
         >
-          <template #error-title>
-            We couldn't load this request
-          </template>
+          <AsyncState
+            section="approvals-detail"
+            :resource="detail"
+            :empty="!detail.data"
+            empty-title="That request isn't here any more"
+            empty-body="It may have been withdrawn or already decided."
+            skeleton="block"
+            skeleton-height="h-80"
+          >
+            <template #error-title>
+              We couldn't load this request
+            </template>
 
-          <ApprovalEvidence
-            v-if="selected"
-            v-bind="evidence"
-            v-model:reason="reason"
-            v-model:note="note"
-            layout="panel"
-            @act="decide"
-            @close-reason="closeReason"
-            @close-note="closeNote"
-          />
-        </AsyncState>
-      </aside>
+            <ApprovalEvidence
+              v-if="selected"
+              v-bind="evidence"
+              v-model:reason="reason"
+              v-model:note="note"
+              layout="panel"
+              @act="decide"
+              @close-reason="closeReason"
+              @close-note="closeNote"
+            />
+          </AsyncState>
+        </aside>
+      </div>
     </div>
 
     <!-- R17: the sticky bar names what is about to happen, in the same words
@@ -2066,5 +2083,6 @@ function onQueueKey(event) {
   scrollbar-gutter: stable;
   padding-right: 0.25rem;
   border-bottom: 1px solid var(--outline-gray-2);
+  overscroll-behavior: contain;
 }
 </style>

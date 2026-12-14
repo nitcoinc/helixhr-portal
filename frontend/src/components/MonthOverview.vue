@@ -160,7 +160,7 @@ defineExpose({ reload: () => monthView.reload() })
                  row to row. -->
             <router-link
               :to="weekLink(w.week_start)"
-              class="surface-card elev-1 grid h-full min-h-11 grid-cols-2 items-center gap-2 px-3 py-2 text-sm hover:border-blue-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-outline-gray-4 sm:flex sm:flex-col sm:items-start sm:justify-between"
+              class="surface-card elev-1 grid h-full min-h-11 grid-cols-2 items-center gap-2 px-3 py-2 text-sm hover:border-blue-600 sm:flex sm:flex-col sm:items-start sm:justify-between"
               :class="w.selected ? 'border-blue-600 ring-1 ring-blue-600' : ''"
               :aria-current="w.selected ? 'page' : undefined"
               :aria-label="`${w.range}${w.current ? ', this week' : ''}: ${w.status.label}, ${w.hoursText}${w.missing ? ', missing' : ''}`"

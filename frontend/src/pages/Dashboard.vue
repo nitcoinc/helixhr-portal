@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { createResource } from 'frappe-ui'
 import AsyncState from '@/components/AsyncState.vue'
 import CheckInSheet from '@/components/CheckInSheet.vue'
@@ -10,7 +10,9 @@ import QuickActions from '@/components/QuickActions.vue'
 import Celebrations from '@/components/Celebrations.vue'
 import { apiRequest } from '@/lib/api'
 import { notify } from '@/lib/notify'
+import { formatLongDate, today } from '@/lib/dates'
 import { session } from '@/lib/session'
+import { useToday } from '@/lib/useToday'
 
 // An HR or System Manager with no Employee record ('desk-only') has no
 // personal dashboard -- `get_dashboard` is scoped to the caller's Employee
@@ -93,7 +95,7 @@ const otherLeaveCount = computed(() => Math.max(0, leaveTypeEntries.value.length
 // "Attendance" read as ten days attended when it meant ten holidays.
 const leadAttendance = computed(() => {
   const present = attendanceEntries.value.find(([status]) => status === 'Present')
-  const entries = [...attendanceEntries.value].sort((a, b) => b[1] - a[1])
+  const entries = attendanceEntries.value.toSorted((a, b) => b[1] - a[1])
   return present || entries[0] || null
 })
 const ATTENDANCE_FIGURE = {
@@ -120,7 +122,7 @@ async function startCheckin() {
   if (checkinLoading.value) return
   checkinNote.value = ''
   checkinLoading.value = true
-  const day = session.today
+  const day = today()
   try {
     // A plain request rather than a resource: a failed read must not fall
     // back to an earlier answer and offer a stale punch type.
@@ -145,13 +147,16 @@ async function startCheckin() {
 function onPunched() {
   notify.success(checkinLogType.value === 'OUT' ? 'Checked out' : 'Checked in')
 }
-const checkinFixRoute = computed(() => ({ name: 'Attendance', query: { fix: session.today } }))
+const checkinFixRoute = computed(() => ({ name: 'Attendance', query: { fix: todayIso.value } }))
 
-const today = new Intl.DateTimeFormat(undefined, {
-  weekday: 'long',
-  day: 'numeric',
-  month: 'long',
-}).format(new Date())
+// The header date and the Fix-a-day link follow the company calendar and
+// move on when the app is resumed the next day.
+const todayIso = useToday()
+const todayLabel = computed(() => formatLongDate(todayIso.value))
+// The date moved on, so what the page shows for "today" is yesterday's too.
+watch(todayIso, () => {
+  if (!deskOnly.value) dashboard.reload()
+})
 </script>
 
 <template>
@@ -185,7 +190,7 @@ const today = new Intl.DateTimeFormat(undefined, {
         {{ session.user }}
       </h1>
       <p class="text-sm text-ink-gray-6">
-        {{ today }}
+        {{ todayLabel }}
       </p>
       <p class="w-full text-sm text-ink-gray-5">
         Signed in without an Employee record, so leave, timesheets and payslips are not shown.
@@ -246,7 +251,7 @@ const today = new Intl.DateTimeFormat(undefined, {
           {{ employee?.employee_name }}
         </h1>
         <p class="text-sm text-ink-gray-6">
-          {{ today }}
+          {{ todayLabel }}
         </p>
         <!-- The identity line belongs to the name above it; the check-in chip
              is an action and sits after both. -->

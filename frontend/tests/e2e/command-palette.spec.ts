@@ -1,7 +1,7 @@
 import { test, expect, request, APIRequestContext, Browser, Page } from './fixtures'
 
 // Plan 2026-10-17-001 U5 (R7, KTD2, KTD13). The command palette: ⌘K / Ctrl-K
-// or "/" on a desktop, a search button on a phone. Pages and actions come
+// on a desktop, a search button on a phone. Pages and actions come
 // from the rail's own gates (lib/nav.js); people and requests from one
 // rate-limited `portal_search` read; reports from the catalog.
 //
@@ -152,17 +152,19 @@ test.describe('employee, desktop', () => {
     expect(searched).toEqual([])
   })
 
-  test('"/" typed in a text field stays in the field', async ({ page }) => {
+  test('"/" is an ordinary character: it opens nothing, in a field or out of one', async ({ page }) => {
     await page.goto('/helixhr/directory')
     const field = page.getByLabel('Search')
     await field.click()
     await page.keyboard.type('a/b')
     await expect(field).toHaveValue('a/b')
     await expect(palette(page)).toHaveCount(0)
-    // Outside a field, "/" opens it.
     await page.getByRole('heading', { level: 1 }).click()
     await page.keyboard.press('/')
-    await expect(palette(page)).toBeVisible()
+    await page.waitForTimeout(300)
+    await expect(palette(page)).toHaveCount(0)
+    // Ctrl-K stays the way in.
+    await openWithShortcut(page)
   })
 
   test('Ctrl-K while a Leave sheet is open does nothing', async ({ page }) => {

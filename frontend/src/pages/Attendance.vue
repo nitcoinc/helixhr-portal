@@ -10,6 +10,7 @@ import AttendanceRequestSheet from '@/components/AttendanceRequestSheet.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
 import StepStrip from '@/components/StepStrip.vue'
 import { formatDate, formatDateRange, formatTime, today } from '@/lib/dates'
+import { formatMonth } from '@/lib/month'
 import { ATTENDANCE_LABEL } from '@/lib/week'
 
 // P3-U6 step 7 / P3-R17. `/attendance/requests/:name` resolves here rather
@@ -81,13 +82,7 @@ function utc(y, m, d) {
   return new Date(Date.UTC(y, m, d))
 }
 
-const monthLabel = computed(() =>
-  utc(year.value, month.value, 1).toLocaleDateString(undefined, {
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }),
-)
+const monthLabel = computed(() => formatMonth(`${year.value}-${pad(month.value + 1)}`))
 
 function pad(n) {
   return String(n).padStart(2, '0')
@@ -112,13 +107,24 @@ const calendar = createResource({
   auto: true,
 })
 
-const attendanceDays = computed(() => calendar.data?.days || {})
-const missingDays = computed(() => new Set(calendar.data?.missing || []))
-const exceptions = computed(() => calendar.data?.exceptions || {})
+// frappe-ui keeps whichever response landed last, so a late answer for the
+// month the user just left must not replace the month on screen. Everything
+// below reads `accepted`: the last payload that names this month.
+const accepted = ref(null)
+watch(
+  () => calendar.data,
+  (data) => {
+    if (data?.from_date === monthStart.value) accepted.value = data
+  },
+)
+
+const attendanceDays = computed(() => accepted.value?.days || {})
+const missingDays = computed(() => new Set(accepted.value?.missing || []))
+const exceptions = computed(() => accepted.value?.exceptions || {})
 // No check-in device is configured yet. Until one is, the server reports
 // nothing missing and this page says so rather than showing an empty grid
 // that looks broken.
-const isTracked = computed(() => !!calendar.data?.tracked)
+const isTracked = computed(() => !!accepted.value?.tracked)
 const EXCEPTION_LABELS = {
   absent: 'Absent',
   half_day: 'Half day',
@@ -138,7 +144,7 @@ const exceptionEntries = computed(() =>
 // sentence to show when it is not (P3-KTD5). The page never derives IN/OUT
 // itself -- the same derivation the punch uses is the one rendered here, so
 // the button and the server cannot disagree.
-const checkin = computed(() => calendar.data?.checkin || { enabled: false, reason: null })
+const checkin = computed(() => accepted.value?.checkin || { enabled: false, reason: null })
 const nextLogType = computed(() => checkin.value.next_log_type || 'IN')
 const punchLabel = computed(() => (nextLogType.value === 'OUT' ? 'Check out' : 'Check in'))
 const sheetOpen = ref(false)
@@ -172,7 +178,10 @@ function onPunched() {
   if (selectedDay.value?.iso === today()) checkins.fetch()
 }
 
-watch([year, month], () => calendar.fetch())
+watch([year, month], () => {
+  accepted.value = null
+  calendar.fetch()
+})
 
 const daysInMonth = computed(() => utc(year.value, month.value + 1, 0).getUTCDate())
 // Monday = 0. The week spine on Home, `helixhr.utils.get_week_bounds` and
@@ -200,7 +209,7 @@ const days = computed(() => {
   return list
 })
 
-const summary = computed(() => calendar.data?.summary || {})
+const summary = computed(() => accepted.value?.summary || {})
 
 function prevMonth() {
   if (month.value === 0) {
@@ -433,6 +442,7 @@ const LEGEND = [
         <AsyncState
           section="attendance-month"
           :resource="calendar"
+          :loading="calendar.loading || (!accepted && !calendar.error)"
           :empty="false"
           skeleton="field"
           skeleton-height="h-[26rem]"

@@ -135,6 +135,9 @@ defineExpose({ focus })
           class="w-full text-left text-sm"
           data-testid="elevated-table"
         >
+          <caption class="sr-only">
+            People with elevated access
+          </caption>
           <thead class="text-ink-gray-6">
             <tr class="border-b border-outline-gray-1">
               <th

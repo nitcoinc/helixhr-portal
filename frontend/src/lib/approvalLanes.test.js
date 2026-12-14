@@ -83,9 +83,9 @@ describe('manager-stage leave in HR\'s queue', () => {
     expect(byKey.hr.rows.map((r) => r.name)).toEqual(['h'])
     expect(byKey.stalled.rows.map((r) => r.name)).toEqual(['o'])
     expect(byKey['with-managers'].title).toBe('With managers')
-    expect(byKey['with-managers'].sections).toEqual([
-      { key: 'with-managers', title: '', note: '', rows: [byKey['with-managers'].rows[0]] },
-    ])
+    const [section] = byKey['with-managers'].sections
+    expect(section).toMatchObject({ key: 'with-managers', title: '', note: '', rows: [byKey['with-managers'].rows[0]] })
+    expect(section.groups.map((group) => group.rows)).toEqual([[byKey['with-managers'].rows[0]]])
   })
 
   it('leaves no HR lane when HR only has rows waiting on managers', () => {
@@ -161,6 +161,15 @@ describe('decidedForTab', () => {
 describe('laneSubsections', () => {
   it('drops empty sub-sections', () => {
     expect(laneSubsections([row('team', 'n')]).map((section) => section.key)).toEqual(['normal'])
+  })
+
+  it('carries each section\'s rows already grouped by person', () => {
+    const [section] = laneSubsections([
+      row('team', 'a1', { employee: 'E-1' }),
+      row('team', 'b1', { employee: 'E-2' }),
+      row('team', 'a2', { employee: 'E-1' }),
+    ])
+    expect(section.groups.map((group) => group.rows.map((r) => r.name))).toEqual([['a1', 'a2'], ['b1']])
   })
 })
 

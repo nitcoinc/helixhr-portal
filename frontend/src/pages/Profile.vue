@@ -10,7 +10,8 @@ import ProfileFields from '@/components/profile/ProfileFields.vue'
 import ProfileTable from '@/components/profile/ProfileTable.vue'
 import BankIdsEditor from '@/components/profile/BankIdsEditor.vue'
 import { uploadMyPhoto } from '@/lib/api'
-import { correctionDraft, spokenValue } from '@/lib/profileCorrection'
+import { correctionDraft } from '@/lib/profileCorrection'
+import MaskedValue from '@/components/MaskedValue.vue'
 import { PHOTO_ACCEPT, PHOTO_MAX_MB, photoRefusal } from '@/lib/profilePhoto'
 import { setMyPhoto } from '@/lib/session'
 
@@ -198,14 +199,16 @@ watch(() => active.value.key, () => (editingBank.value = false))
 // ── Editable contact fields, one Save bar ──────────────────────────────
 // `update_my_profile` takes several fields at once, so one bar saves
 // whatever actually changed and says how much that is.
+// `autocomplete` follows the field's purpose. The emergency contact is another
+// person's data, so the browser is told not to fill it from the user's own.
 const EDITABLE_FIELDS = [
-  { field: 'cell_number', label: 'Mobile', type: 'text' },
-  { field: 'personal_email', label: 'Personal email', type: 'email' },
-  { field: 'current_address', label: 'Current address', type: 'textarea' },
+  { field: 'cell_number', label: 'Mobile', type: 'tel', autocomplete: 'tel' },
+  { field: 'personal_email', label: 'Personal email', type: 'email', autocomplete: 'email' },
+  { field: 'current_address', label: 'Current address', type: 'textarea', autocomplete: 'street-address' },
   { field: 'permanent_address', label: 'Permanent address', type: 'textarea' },
-  { field: 'person_to_be_contacted', label: 'Emergency contact name', type: 'text' },
-  { field: 'relation', label: 'Relation', type: 'text' },
-  { field: 'emergency_phone_number', label: 'Emergency contact phone', type: 'text' },
+  { field: 'person_to_be_contacted', label: 'Emergency contact name', type: 'text', autocomplete: 'off' },
+  { field: 'relation', label: 'Relation', type: 'text', autocomplete: 'off' },
+  { field: 'emergency_phone_number', label: 'Emergency contact phone', type: 'tel', autocomplete: 'off' },
 ]
 
 const form = reactive({})
@@ -240,6 +243,7 @@ function discard() {
 }
 
 async function saveChanges() {
+  if (save.loading || !dirty.value) return
   saveError.value = ''
   const payload = Object.fromEntries(changedFields.value.map((field) => [field, form[field]]))
   try {
@@ -307,7 +311,7 @@ async function saveChanges() {
             :size="64"
             data-testid="profile-avatar"
           />
-          <div class="min-w-0 flex-1">
+          <div class="min-w-0 flex-1 break-words">
             <h2 class="type-section font-heading text-white">
               {{ employeeName || '—' }}
             </h2>
@@ -450,10 +454,10 @@ async function saveChanges() {
                     class="flex flex-wrap justify-between gap-2"
                   >
                     <span class="text-ink-gray-6">{{ row.label }}</span>
-                    <span
+                    <MaskedValue
                       class="text-ink-gray-9"
-                      :aria-label="spokenValue(row.value || '')"
-                    >{{ row.value }}</span>
+                      :value="row.value || ''"
+                    />
                   </li>
                 </ul>
                 <p class="text-ink-gray-6">
@@ -525,7 +529,15 @@ async function saveChanges() {
             >
               You can update
             </h3>
-            <div class="surface-card elev-1 space-y-4 p-4">
+            <!-- Enter in a field saves. The Save button is in the bar below and
+                 shows on every tab while edits are pending, so it calls
+                 `saveChanges` itself. Nothing here is required; the email
+                 field gets the browser's own check. -->
+            <form
+              id="profile-contact-form"
+              class="surface-card elev-1 space-y-4 p-4"
+              @submit.prevent="saveChanges"
+            >
               <div
                 v-for="row in EDITABLE_FIELDS"
                 :key="row.field"
@@ -535,9 +547,20 @@ async function saveChanges() {
                   v-model="form[row.field]"
                   :label="row.label"
                   :type="row.type"
+                  :autocomplete="row.autocomplete"
                 />
               </div>
-            </div>
+              <!-- Without a submit button of its own a form with several fields
+                   never saves on Enter; the visible Save is in the bar below. -->
+              <button
+                type="submit"
+                class="sr-only"
+                tabindex="-1"
+                aria-hidden="true"
+              >
+                Save
+              </button>
+            </form>
           </section>
         </template>
 
@@ -580,10 +603,11 @@ async function saveChanges() {
             <Button
               variant="solid"
               theme="blue"
-              :loading="save.loading"
+              :aria-disabled="save.loading ? 'true' : undefined"
+              :aria-busy="save.loading ? 'true' : undefined"
               @click="saveChanges"
             >
-              Save
+              {{ save.loading ? 'Saving…' : 'Save' }}
             </Button>
           </div>
         </div>

@@ -1644,6 +1644,17 @@ KTD4 — not because of a line count.
   the tab clears the interval, and the hidden -> visible transition costs
   exactly one catch-up read however many of `visibilitychange` and `focus`
   the platform delivers.
+- Stale answers. frappe-ui keeps whichever response landed last and cannot
+  abort one, so pages never render `resource.data` for a period they can
+  change. Week, month and year pages (Timesheet, Team, Attendance, Holidays)
+  keep a page-local `accepted` ref set only when the payload's echoed period
+  (`week_start`, `from_date`, `year`) is the one on screen; bindings,
+  `expected_modified` and the Save/Submit gate read `accepted`. Lists that
+  refetch on every search or chip (Directory, People, Roster) send one fetch
+  at a time through `lib/serialReload.js`, which re-runs once with the latest
+  params, as Approvals' `reloadQueue` does. `lib/useToday.js` is Home's
+  `today` ref: it is re-read when the page becomes visible, so an installed
+  app resumed the next morning shows the new day.
 - Three small pure modules joined the `lib/` layer in phase 3, each with its
   own vitest file: `lib/statusBadge.js` holds the status word table
   `StatusBadge.vue` renders (a `<script setup>` component cannot export, so the
@@ -1679,6 +1690,17 @@ KTD4 — not because of a line count.
   `src/components/`. Copy is written in the file it appears in, not in a
   translation layer, because the vocabulary rule is a product decision, not a
   locale.
+- **Browser floor: iOS 16.4 / Safari 16.4** (Chrome and Edge 111, Firefox 114).
+  `vite.config.js` sets no `build.target`, so Vite 8's `baseline-widely-available`
+  default applies; resolved, that is `chrome111, edge111, firefox114, safari16.4,
+  ios16.4`, for JS and CSS alike (check with `resolveConfig` after a Vite bump,
+  the list moves on each major). Vite lowers syntax only and polyfills no
+  runtime API, so an API newer than the floor ships as written and throws on an
+  older phone. `toSorted`, `findLast` and `.at()` are inside the floor and are
+  used. `Promise.withResolvers`, `Object.groupBy`, `Map.groupBy` and
+  `Array.fromAsync` need Safari 17.4 and are not used; `lib/browserFloor.test.js`
+  fails when `src/` mentions one. Raising the floor means changing that list
+  and this paragraph together.
 
 ## Fixtures
 
@@ -1718,6 +1740,19 @@ routing release.
   enough to run every pass: lazy route chunks, the visibility-aware poll,
   built-asset policy, no service worker, the security headers, and the two
   accessibility items.
+
+**Load order.** `router.beforeEach` starts the matched page's lazy chunk before it
+awaits the bootstrap (vue-router would otherwise load it only after every guard has
+resolved), so on a cold load the chunk and the bootstrap download together; a failed
+prefetch is swallowed there and reported by the router's own load. `index.html` preloads
+the latin Archivo face (Vite rewrites the href to the hashed file the stylesheet names; the
+latin-ext face loads on demand). Once the shell is idle, `AppShell` fetches the tab bar's page
+chunks too, unless Data Saver is on. `useIsDesktop` reads `matchMedia` when the page is set
+up, so a desktop first render is already the desktop layout. `main.js` does not install
+frappe-ui's `resourcesPlugin`: the portal uses only `createResource`, and
+`lib/frappeUiComponents.test.js` fails if an options-API `resources:` block returns.
+`performance.spec.ts` (the `baseline` project) also holds the cold-Leave waterfall: the
+page chunk must be requested before the bootstrap response ends.
 
 ## Extending
 

@@ -83,6 +83,8 @@ function laneOf(row) {
 const CHANGE_KINDS = ['change', 'roster']
 
 export function laneSubsections(rows) {
+  // `groups` is built here, once per data change, rather than by the
+  // template on every render.
   return [
     {
       key: 'change',
@@ -102,7 +104,9 @@ export function laneSubsections(rows) {
       note: '',
       rows: rows.filter((row) => !CHANGE_KINDS.includes(row.kind) && !row.needs_look),
     },
-  ].filter((section) => section.rows.length)
+  ]
+    .filter((section) => section.rows.length)
+    .map((section) => ({ ...section, groups: groupByPerson(section.rows) }))
 }
 
 /**
@@ -124,7 +128,7 @@ export function laneSections(rows, decidedCount = 0) {
     if (laneRows.length) {
       const sections =
         key === 'with-managers'
-          ? [{ key, title: '', note: '', rows: laneRows }]
+          ? [{ key, title: '', note: '', rows: laneRows, groups: groupByPerson(laneRows) }]
           : laneSubsections(laneRows)
       lanes.push({ key, title: LANE_TITLES[key], rows: laneRows, sections })
     }

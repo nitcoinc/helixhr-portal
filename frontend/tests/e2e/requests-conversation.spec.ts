@@ -91,6 +91,39 @@ test('employee comments while Open, replies to Need info, and a Done request is 
   await expect(thread.getByTestId('thread-new-request')).toBeVisible()
 })
 
+test('after a reply is sent, or refused, the message box has focus and the thread stays quiet', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'employee', 'the employee side')
+  test.setTimeout(60000)
+  const name = await fileRequest('HR Letter', 'Conversation spec: focus')
+
+  await page.goto(`/helixhr/requests/${name}`)
+  const thread = page.getByTestId('request-thread')
+  const box = thread.getByTestId('thread-box')
+  await expect(thread).toBeVisible({ timeout: 10000 })
+  // The thread is not a live region: only the one sentence below is spoken.
+  await expect(thread.getByRole('list', { name: 'Conversation' })).not.toHaveAttribute('aria-live', /.*/)
+
+  await box.fill('First note.')
+  await thread.getByTestId('thread-post').click()
+  await expect(thread.getByRole('list', { name: 'Conversation' })).toContainText('First note.')
+  await expect(box).toHaveValue('')
+  await expect(box).toBeFocused()
+  await expect(page.locator('[data-toast-live="polite"]')).toHaveText('Reply sent')
+
+  // A refused post puts the cursor back too, with the text kept.
+  await page.route('**/api/method/helixhr.api.reply_to_my_request', (route) =>
+    route.fulfill({ status: 500, json: { exc_type: 'ServerError' } }),
+  )
+  await box.fill('Second note.')
+  await thread.getByTestId('thread-post').click()
+  await expect(thread.getByRole('alert')).toBeVisible()
+  await expect(box).toHaveValue('Second note.')
+  await expect(box).toBeFocused()
+  await expect(box).not.toHaveAttribute('readonly', '')
+})
+
 test('HR sees the employee by name and asks for info straight from Open', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'hr', 'the HR handler side')
   test.setTimeout(60000)
@@ -336,4 +369,38 @@ test('a search from the default chip finds a closed request below the active one
   await page.getByTestId('work-search').fill('')
   await expect(page.getByTestId('work-search-hint')).toHaveCount(0)
   await expect(inboxRow(page, `${stamp} declined`)).toHaveCount(0)
+})
+
+test('the new-request sheet keeps what was typed, and a chosen file counts', async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith('employee'), 'the employee side')
+  await page.goto('/helixhr/requests')
+  await page.getByRole('button', { name: 'New request' }).first().click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+
+  // Nothing typed: Escape closes at once.
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'New request' }).first().click()
+  await expect(dialog).toBeVisible()
+  await page.mouse.click(5, 5)
+  await expect(dialog).toBeVisible()
+
+  // A chosen attachment alone is unsaved input.
+  await dialog.locator('#request-attachment').setInputFiles({
+    name: 'note.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4\n%%EOF'),
+  })
+  await page.keyboard.press('Escape')
+  const prompt = dialog.getByTestId('sheet-discard-prompt')
+  await expect(prompt).toBeVisible()
+  await prompt.getByRole('button', { name: 'Keep editing' }).click()
+  await expect(dialog).toBeVisible()
+  await expect(dialog.locator('#request-attachment')).toHaveValue(/note\.pdf/)
+
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await prompt.getByRole('button', { name: 'Discard' }).click()
+  await expect(dialog).toHaveCount(0)
 })

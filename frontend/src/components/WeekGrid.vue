@@ -236,7 +236,7 @@ function focusIfPending(key) {
 
       <ul class="space-y-2">
         <li
-          v-for="line in dayLines"
+          v-for="(line, index) in dayLines"
           :key="line.id"
           class="surface-card elev-1 flex items-center gap-3 p-3"
         >
@@ -250,7 +250,7 @@ function focusIfPending(key) {
                 v-if="!readOnly"
                 :class="projectSelectClass(line)"
                 :value="line.project"
-                :aria-label="`Project for row ${line.id}`"
+                :aria-label="`Project, row ${index + 1}`"
                 @change="emit('update-line', { id: line.id, field: 'project', value: $event.target.value })"
               >
                 <option
@@ -269,7 +269,7 @@ function focusIfPending(key) {
               </p>
               <span
                 v-if="line.project && isBillable(line)"
-                class="shrink-0 rounded-full bg-surface-green-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-green-3"
+                class="shrink-0 rounded-full bg-surface-green-2 px-1.5 py-0.5 text-[0.625rem] font-medium text-ink-green-3"
                 title="Billable project"
               >
                 Billable
@@ -281,7 +281,7 @@ function focusIfPending(key) {
               :class="TASK_SELECT_CLASS"
               :disabled="!line.project"
               :value="line.task"
-              :aria-label="`Task for row ${line.id}`"
+              :aria-label="`Task, row ${index + 1}`"
               @change="emit('update-line', { id: line.id, field: 'task', value: $event.target.value })"
             >
               <option
@@ -316,7 +316,7 @@ function focusIfPending(key) {
               type="text"
               :value="line.notes[selectedDate] || ''"
               placeholder="Add a note"
-              :aria-label="`Note for row ${line.id}`"
+              :aria-label="`Note, row ${index + 1}`"
               @input="emit('set-note', { id: line.id, date: selectedDate, value: $event.target.value })"
             >
             <p
@@ -420,6 +420,9 @@ function focusIfPending(key) {
     >
       <div class="surface-card elev-1 overflow-x-auto">
         <table class="w-full min-w-[52rem] border-collapse text-sm">
+          <caption class="sr-only">
+            Hours by project and day
+          </caption>
           <thead>
             <tr class="border-b border-outline-gray-1">
               <th
@@ -447,7 +450,7 @@ function focusIfPending(key) {
           </thead>
           <tbody>
             <tr
-              v-for="line in lines"
+              v-for="(line, index) in lines"
               :key="line.id"
               class="border-b border-outline-gray-1"
             >
@@ -460,7 +463,7 @@ function focusIfPending(key) {
                     v-if="!readOnly"
                     :class="projectSelectClass(line)"
                     :value="line.project"
-                    :aria-label="`Project for row ${line.id}`"
+                    :aria-label="`Project, row ${index + 1}`"
                     @change="emit('update-line', { id: line.id, field: 'project', value: $event.target.value })"
                   >
                     <option
@@ -479,7 +482,7 @@ function focusIfPending(key) {
                   </p>
                   <span
                     v-if="line.project && isBillable(line)"
-                    class="shrink-0 rounded-full bg-surface-green-2 px-1.5 py-0.5 text-[10px] font-medium text-ink-green-3"
+                    class="shrink-0 rounded-full bg-surface-green-2 px-1.5 py-0.5 text-[0.625rem] font-medium text-ink-green-3"
                     title="Billable project"
                   >
                     Billable
@@ -490,7 +493,7 @@ function focusIfPending(key) {
                   :class="TASK_SELECT_CLASS"
                   :disabled="!line.project"
                   :value="line.task"
-                  :aria-label="`Task for row ${line.id}`"
+                  :aria-label="`Task, row ${index + 1}`"
                   @change="emit('update-line', { id: line.id, field: 'task', value: $event.target.value })"
                 >
                   <option
@@ -560,7 +563,7 @@ function focusIfPending(key) {
                   >
                   <button
                     v-else
-                    class="cursor-pointer text-[11px] text-ink-gray-5 underline underline-offset-2 hover:text-ink-gray-7"
+                    class="cursor-pointer text-[0.6875rem] text-ink-gray-5 underline underline-offset-2 hover:text-ink-gray-7"
                     type="button"
                     @click="openNote(line, day.iso)"
                   >

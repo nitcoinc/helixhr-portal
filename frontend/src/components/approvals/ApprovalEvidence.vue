@@ -9,7 +9,7 @@
 //
 // The page owns every decision: this component only renders the state it is
 // handed and reports which button was pressed.
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 import { Button, FormControl } from 'frappe-ui'
 import Avatar from '@/components/Avatar.vue'
 import StatusBadge from '@/components/StatusBadge.vue'
@@ -48,6 +48,7 @@ const note = defineModel('note', { type: String, default: '' })
 
 const emit = defineEmits(['act', 'close-reason', 'close-note'])
 
+const id = useId()
 const panel = computed(() => props.layout === 'panel')
 /** The panel breathes a little more than the phone's inline block. */
 const gap = computed(() => (panel.value ? 'mt-4' : 'mt-3'))
@@ -348,8 +349,17 @@ const reasonPlaceholder = computed(() =>
       <div
         v-if="selected.kind === 'timesheet'"
         class="mt-4 overflow-x-auto"
+        tabindex="0"
+        role="region"
+        :aria-labelledby="`${id}-week-caption`"
       >
         <table class="w-full min-w-[34rem] text-sm">
+          <caption
+            :id="`${id}-week-caption`"
+            class="sr-only"
+          >
+            Hours by project and day
+          </caption>
           <thead>
             <tr class="border-b border-outline-gray-2">
               <th
@@ -364,7 +374,8 @@ const reasonPlaceholder = computed(() =>
                 scope="col"
                 class="label py-2 text-right"
               >
-                {{ DAY_LETTERS[index] }}
+                <span aria-hidden="true">{{ DAY_LETTERS[index] }}</span>
+                <span class="sr-only">{{ formatDate(day.date) }}</span>
               </th>
               <th
                 scope="col"
@@ -599,9 +610,13 @@ const reasonPlaceholder = computed(() =>
         :placeholder="reasonPlaceholder"
         :aria-label="reasonCopy.heading"
         required
+        aria-required="true"
+        :aria-invalid="reasonError ? 'true' : 'false'"
+        :aria-describedby="reasonError ? 'decision-reason-error' : undefined"
       />
       <p
         v-if="reasonError"
+        id="decision-reason-error"
         class="mt-1 text-sm font-medium text-ink-red-4"
         role="alert"
       >

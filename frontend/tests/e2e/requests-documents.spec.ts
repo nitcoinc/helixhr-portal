@@ -150,33 +150,42 @@ test.describe('employee', () => {
       ['IT / Asset', 'Laptop, access, badge'],
       ['Other', 'Anything HR can help with'],
     ]) {
-      const tile = sheet.getByRole('button', { name: new RegExp(`^${title}`) })
-      await expect(tile).toBeVisible()
-      await expect(tile).toContainText(hint)
+      const tile = sheet.getByRole('radio', { name: new RegExp(`^${title}`) })
+      await expect(tile).toBeAttached()
+      await expect(tile).toHaveAccessibleDescription(hint)
     }
 
     // HR Letter is the resting choice, and it says so rather than looking so.
-    await expect(sheet.getByRole('button', { name: /^HR Letter/ })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
-    await sheet.getByRole('button', { name: /^Payroll/ }).click()
-    await expect(sheet.getByRole('button', { name: /^Payroll/ })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
+    await expect(sheet.getByRole('radio', { name: /^HR Letter/ })).toBeChecked()
+    // Arrow keys move through the one-of-N group.
+    await sheet.getByRole('radio', { name: /^HR Letter/ }).focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(sheet.getByRole('radio', { name: /^HR Letter/ })).not.toBeChecked()
+    await expect(sheet.getByRole('radio', { checked: true })).toHaveCount(1)
+    await page.keyboard.press('ArrowUp')
+    await expect(sheet.getByRole('radio', { name: /^HR Letter/ })).toBeChecked()
+    await expect(sheet.getByRole('radiogroup', { name: /What is it about/ })).toHaveAttribute('aria-required', 'true')
 
     // The limits are on screen before the file picker is used, not after the
     // upload is refused.
     await expect(sheet).toContainText('PDF, PNG or JPEG image, or a Word or Excel document')
     await expect(sheet).toContainText('10')
 
-    // Nothing to send until it has a subject.
-    await expect(sheet.getByRole('button', { name: 'Send to HR' })).toBeDisabled()
+    // Send stays reachable; without a subject it names the field instead.
+    await sheet.getByRole('button', { name: 'Send to HR' }).click()
+    const subject = sheet.getByRole('textbox', { name: 'Subject (required)' })
+    await expect(subject).toHaveAttribute('aria-invalid', 'true')
+    await expect(subject).toBeFocused()
+    const message = sheet.getByText('Add a subject.')
+    await expect(subject).toHaveAttribute('aria-describedby', (await message.getAttribute('id'))!)
+    await subject.fill('Laptop')
+    await expect(subject).toHaveAttribute('aria-invalid', 'false')
+    await expect(message).toHaveCount(0)
+    await subject.fill('')
 
     // IT / Asset goes to the IT Team, so the button says who receives it.
-    await sheet.getByRole('button', { name: /^IT \/ Asset/ }).click()
-    await expect(sheet.getByRole('button', { name: 'Send to IT' })).toBeDisabled()
+    await sheet.getByRole('radio', { name: /^IT \/ Asset/ }).check({ force: true })
+    await expect(sheet.getByRole('button', { name: 'Send to IT' })).toBeEnabled()
     await expect(sheet.getByRole('button', { name: 'Send to HR' })).toHaveCount(0)
   })
 
@@ -761,6 +770,53 @@ test.describe('documents publishing', () => {
     test.skip(testInfo.project.name !== 'employee', 'runs once, as employee plus an HR context')
   })
 
+  test('an empty link is marked on its field, clears when typed, and a double press saves once', async ({
+    browser,
+  }) => {
+    const hrContext = await browser.newContext({ storageState: 'tests/.auth/hr.json' })
+    try {
+      const hr = await hrContext.newPage()
+      let saves = 0
+      await hr.route('**/api/method/helixhr.api.save_document_link', async (route) => {
+        saves += 1
+        await new Promise((resolve) => setTimeout(resolve, 600))
+        await route.fulfill({ json: { message: { name: 'stub' } } })
+      })
+      await hr.goto('/helixhr/documents')
+      await hr.getByTestId('documents-upload').click()
+      const editor = hr.getByTestId('document-editor')
+      await editor.getByLabel('Title').fill('Link without a URL')
+      await editor.getByLabel('Link to a web page').check()
+      const submit = editor.getByRole('button', { name: 'Upload', exact: true })
+      await submit.click()
+
+      const url = editor.getByRole('textbox', { name: 'Link (required)' })
+      await expect(url).toHaveAttribute('aria-invalid', 'true')
+      await expect(url).toBeFocused()
+      const message = editor.getByText('Add the link, starting with https://.')
+      await expect(message).toBeVisible()
+      await expect(url).toHaveAttribute('aria-describedby', (await message.getAttribute('id'))!)
+      expect(saves).toBe(0)
+
+      await url.fill('https://example.com/handbook')
+      await expect(url).toHaveAttribute('aria-invalid', 'false')
+      await expect(message).toHaveCount(0)
+
+      // In flight the button stays focusable, says so, and a second press
+      // sends nothing.
+      await submit.click()
+      const busy = editor.getByRole('button', { name: 'Saving…' })
+      await expect(busy).toHaveAttribute('aria-busy', 'true')
+      await expect(busy).toHaveAttribute('aria-disabled', 'true')
+      await expect(busy).toBeFocused()
+      await busy.click({ force: true })
+      await expect(editor).toBeHidden()
+      expect(saves).toBe(1)
+    } finally {
+      await hrContext.close()
+    }
+  })
+
   test('HR uploads a PDF to Important and an employee opens it from the right bucket', async ({
     page,
     browser,
@@ -792,6 +848,9 @@ test.describe('documents publishing', () => {
       await editor.getByRole('button', { name: 'Upload', exact: true }).click()
       await expect(editor).toBeHidden()
       await expect(hr.getByRole('link', { name: new RegExp(title) })).toBeVisible()
+      // Every row has Edit and Delete; each says which document it acts on.
+      await expect(hr.getByRole('button', { name: `Edit ${title}` })).toHaveCount(1)
+      await expect(hr.getByRole('button', { name: `Delete ${title}` })).toHaveCount(1)
 
       await page.goto('/helixhr/documents')
       await expect(page.getByRole('tab', { name: /^Important \(\d+\)$/ })).toHaveAttribute(

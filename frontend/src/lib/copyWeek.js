@@ -84,7 +84,7 @@ export function copyWeekRows({
 /** "a", "a and b", "a, b and c". */
 function listOf(items) {
   if (items.length < 2) return items.join('')
-  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
+  return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
 }
 
 /** The one-line note under the copy, or `''` when nothing was skipped. */

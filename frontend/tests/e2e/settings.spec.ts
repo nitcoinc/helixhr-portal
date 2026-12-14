@@ -94,6 +94,103 @@ test('creating a usable leave type touches no more than the seven named fields',
   await expect(form.locator('input, textarea, select')).toHaveCount(7)
 })
 
+test('Leave types: each rule shows its help and the checkbox is described by it', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'hr', 'settings is an HR-only screen')
+
+  await page.goto('/helixhr/settings')
+  await page.getByTestId('settings-tab-leave-types').click()
+  await page.getByRole('button', { name: 'New leave type' }).click()
+
+  const form = page.getByTestId('settings-leave-type-form')
+  const help = form.getByText('Unused days roll')
+  await expect(help).toBeVisible()
+  const carry = form.getByRole('checkbox', { name: 'Carry forward' })
+  await expect(carry).toHaveAttribute('aria-describedby', (await help.getAttribute('id'))!)
+  await expect(carry).toHaveAccessibleDescription(/Unused days roll into the next leave period/)
+  await expect(form.getByText('Time off under this type is unpaid.')).toBeVisible()
+  // The number field's hint is linked too.
+  await expect(form.getByLabel('Longest single request, in days')).toHaveAccessibleDescription('0 = no limit.')
+})
+
+test('Holiday list: a missing name is marked on its field, and Enter in Name saves', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'hr', 'settings is an HR-only screen')
+
+  const saves: string[] = []
+  await page.route('**/api/method/helixhr.api.save_holiday_list', async (route) => {
+    saves.push(route.request().postData() || '')
+    await route.fulfill({ json: { message: {} } })
+  })
+  await page.goto('/helixhr/settings')
+  await page.getByTestId('settings-tab-holiday-lists').click()
+  await page.getByRole('button', { name: 'New holiday list' }).click()
+
+  const form = page.getByTestId('settings-holiday-list-form')
+  const name = form.getByRole('textbox', { name: 'Name (required)' })
+  await form.getByLabel('From date').fill('2031-01-01')
+  await form.getByLabel('To date').fill('2031-12-31')
+  await form.getByRole('button', { name: 'Save' }).click()
+
+  await expect(name).toHaveAttribute('aria-invalid', 'true')
+  await expect(name).toBeFocused()
+  const message = form.getByText('Give the list a name.')
+  await expect(name).toHaveAttribute('aria-describedby', (await message.getAttribute('id'))!)
+  expect(saves).toHaveLength(0)
+
+  await name.fill('E2E Enter list')
+  await expect(name).toHaveAttribute('aria-invalid', 'false')
+  await expect(message).toHaveCount(0)
+  const saved = page.waitForRequest('**/api/method/helixhr.api.save_holiday_list')
+  await name.press('Enter')
+  expect((await saved).postData()).toContain('E2E Enter list')
+  expect(saves).toHaveLength(1)
+})
+
+test('Holiday list: removing a row keeps the other rows\' fields, and the saved rows carry no client id', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'hr', 'settings is an HR-only screen')
+
+  const saves: string[] = []
+  await page.route('**/api/method/helixhr.api.save_holiday_list', async (route) => {
+    saves.push(route.request().postData() || '')
+    await route.fulfill({ json: { message: {} } })
+  })
+  await page.goto('/helixhr/settings')
+  await page.getByTestId('settings-tab-holiday-lists').click()
+  await page.getByRole('button', { name: 'New holiday list' }).click()
+  const form = page.getByTestId('settings-holiday-list-form')
+  await form.getByRole('textbox', { name: 'Name (required)' }).fill('E2E keyed rows')
+  await form.getByLabel('From date').fill('2031-01-01')
+  await form.getByLabel('To date').fill('2031-12-31')
+
+  const rows = form.getByTestId('settings-holiday-row')
+  const names = ['First', 'Second', 'Third']
+  for (const [index, name] of names.entries()) {
+    await form.getByRole('button', { name: 'Add holiday' }).click()
+    await rows.nth(index).getByLabel('Date').fill(`2031-0${index + 1}-15`)
+    await rows.nth(index).getByLabel('Description').fill(name)
+  }
+  // Mark the Third row's own input: if the rows are keyed by position, the
+  // element that survives the removal is a different one.
+  await rows.nth(2).getByLabel('Description').evaluate((input) => {
+    ;(input as HTMLInputElement & { dataset: DOMStringMap }).dataset.mark = 'third'
+  })
+
+  await rows.nth(0).getByRole('button', { name: 'Remove First' }).click()
+  await expect(rows).toHaveCount(2)
+  await expect(rows.nth(0).getByLabel('Description')).toHaveValue('Second')
+  await expect(rows.nth(0).getByLabel('Date')).toHaveValue('2031-02-15')
+  const third = rows.nth(1).getByLabel('Description')
+  await expect(third).toHaveValue('Third')
+  await expect(third).toHaveAttribute('data-mark', 'third')
+
+  await form.getByRole('button', { name: 'Save' }).click()
+  await expect.poll(() => saves.length).toBe(1)
+  expect(saves[0]).toContain('Third')
+  expect(saves[0]).not.toContain('First')
+  expect(saves[0]).not.toContain('_id')
+})
+
 test('U2: the longest-single-request limit saves and shows on the row', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'hr', 'settings is an HR-only screen')
 
@@ -394,4 +491,26 @@ test('U11: a column select-all saves every row in its family', async ({ page, ba
     })
     await api.dispose()
   }
+})
+
+test('Leave types and Holiday lists: repeated Edit and Remove buttons say which row they act on', async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'hr', 'settings is an HR-only screen')
+
+  await page.goto('/helixhr/settings')
+  await page.getByTestId('settings-tab-leave-types').click()
+  const row = page.getByTestId('settings-leave-type-row').first()
+  const rowName = (await row.locator('p').first().textContent())?.trim() as string
+  await expect(page.getByRole('button', { name: `Edit ${rowName}`, exact: true })).toHaveCount(1)
+  // The visible word is still the one the button was labelled with.
+  await expect(row.getByRole('button', { name: `Edit ${rowName}` })).toHaveText('Edit')
+
+  await page.getByTestId('settings-tab-holiday-lists').click()
+  await page.getByRole('button', { name: 'New holiday list' }).click()
+  const form = page.getByTestId('settings-holiday-list-form')
+  await form.getByRole('button', { name: 'Add holiday' }).click()
+  await form.getByRole('button', { name: 'Add holiday' }).click()
+  await expect(form.getByRole('button', { name: 'Remove holiday 1' })).toHaveCount(1)
+  await expect(form.getByRole('button', { name: 'Remove holiday 2' })).toHaveCount(1)
 })

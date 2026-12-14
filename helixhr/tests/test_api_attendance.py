@@ -124,6 +124,11 @@ class TestHelixHRAttendance(IntegrationTestCase):
 		for key in ("absent", "half_day", "late", "missing"):
 			self.assertIn(key, result["exceptions"])
 
+	def test_the_answer_names_the_period_it_is_for(self):
+		start, end = self._month()
+
+		self.assertEqual(get_my_attendance(start, end)["from_date"], str(getdate(start)))
+
 	# --- once real data arrives --------------------------------------------
 
 	def test_late_arrival_is_counted_as_an_exception(self):

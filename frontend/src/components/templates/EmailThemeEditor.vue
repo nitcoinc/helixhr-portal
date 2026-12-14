@@ -3,7 +3,7 @@
 // footer -- or admin-written theme code -- around every portal, celebration
 // and holiday email. Every endpoint here gates itself (Portal Admin or System
 // Manager) and the doctype's own validate() is the real check on each value.
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { createResource, Button } from 'frappe-ui'
 import AsyncState from '@/components/AsyncState.vue'
 import { uploadEmailThemeLogo } from '@/lib/api'
@@ -54,8 +54,13 @@ const customValid = computed(() => HEX_RE.test(draft.customHex.trim()))
 const brandColor = computed(() =>
   draft.choice === 'custom' ? (customValid.value ? draft.customHex.trim().toUpperCase() : '') : draft.choice,
 )
+// Save pressed with Custom chosen and no usable colour: the hint then speaks
+// even for an empty box, until the next keystroke.
+const customChecked = ref(false)
+watch(() => draft.customHex, () => (customChecked.value = false))
+const hexInput = ref(null)
 const customHint = computed(() =>
-  draft.choice === 'custom' && draft.customHex.trim() && !customValid.value
+  draft.choice === 'custom' && (draft.customHex.trim() || customChecked.value) && !customValid.value
     ? 'Use a 6-digit hex code like #0B2545.'
     : '',
 )
@@ -100,8 +105,15 @@ async function refreshPreview() {
 watch(() => [brandColor.value, draft.use_custom_code], () => saved.value && refreshPreview())
 
 async function save() {
+  if (saveResource.loading) return
   error.value = ''
   status.value = ''
+  if (draft.choice === 'custom' && !customValid.value) {
+    customChecked.value = true
+    await nextTick()
+    hexInput.value?.focus()
+    return
+  }
   try {
     load(await saveResource.submit(payload()))
     status.value = 'Theme saved. Every email now uses it.'
@@ -202,9 +214,11 @@ const confirmReset = ref(false)
       class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
       data-testid="email-theme"
     >
-      <section
+      <form
         class="space-y-5"
+        novalidate
         aria-labelledby="email-theme-title"
+        @submit.prevent="save"
       >
         <div>
           <h2
@@ -318,6 +332,7 @@ const confirmReset = ref(false)
             >Custom hex colour</label>
             <input
               id="email-theme-custom-hex"
+              ref="hexInput"
               v-model="draft.customHex"
               type="text"
               maxlength="7"
@@ -428,11 +443,11 @@ const confirmReset = ref(false)
         <div class="flex flex-wrap items-center gap-2">
           <Button
             variant="solid"
-            :loading="saveResource.loading"
-            :disabled="draft.choice === 'custom' && !customValid"
-            @click="save"
+            type="submit"
+            :aria-disabled="saveResource.loading ? 'true' : undefined"
+            :aria-busy="saveResource.loading ? 'true' : undefined"
           >
-            Save theme
+            {{ saveResource.loading ? 'Saving…' : 'Save theme' }}
           </Button>
           <Button
             variant="subtle"
@@ -470,7 +485,7 @@ const confirmReset = ref(false)
             Cancel
           </Button>
         </div>
-      </section>
+      </form>
 
       <section
         class="space-y-2"
