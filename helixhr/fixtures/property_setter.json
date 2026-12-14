@@ -1422,5 +1422,37 @@
   "property_type": "Small Text",
   "row_name": null,
   "value": "Follows Reports to: always the reporting manager's login. Change Reports to to change it."
+ },
+ {
+  "default_value": null,
+  "doc_type": "Employee",
+  "docstatus": 0,
+  "doctype": "Property Setter",
+  "doctype_or_field": "DocField",
+  "field_name": "documents",
+  "is_system_generated": 0,
+  "modified": "2026-12-14 00:00:00.000000",
+  "module": "HelixHR",
+  "name": "Employee-documents-permlevel",
+  "property": "permlevel",
+  "property_type": "Int",
+  "row_name": null,
+  "value": "1"
+ },
+ {
+  "default_value": null,
+  "doc_type": "Employee",
+  "docstatus": 0,
+  "doctype": "Property Setter",
+  "doctype_or_field": "DocField",
+  "field_name": "profile_sections",
+  "is_system_generated": 0,
+  "modified": "2026-12-14 00:00:00.000000",
+  "module": "HelixHR",
+  "name": "Employee-profile_sections-permlevel",
+  "property": "permlevel",
+  "property_type": "Int",
+  "row_name": null,
+  "value": "1"
  }
 ]

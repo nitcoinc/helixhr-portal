@@ -567,12 +567,11 @@ class TestCreateProject(IntegrationTestCase):
 
 		frappe.set_user(self.dm_user)
 		result = create_project(project_name="_Test U2 No Priority Or Type")
-		# `Project.priority` carries no explicit `default` in its own
-		# metadata -- Frappe's own new-document defaulting falls back to a
-		# Select field's first option when none is given, so this asserts
-		# against that same first option (from the meta, not a hardcoded
-		# "Medium") rather than re-deriving Frappe's own rule.
-		self.assertEqual(result["priority"], _project_priority_options()[0])
+		# Whatever ERPNext's own metadata says: the field's `default` when it
+		# has one (newer ERPNext: "Medium"), else Frappe's fallback to a Select
+		# field's first option. Read from the meta, never hardcoded.
+		field = frappe.get_meta("Project").get_field("priority")
+		self.assertEqual(result["priority"], field.default or _project_priority_options()[0])
 		self.assertIsNone(result["project_type"])
 
 	def test_an_invalid_priority_is_refused(self):
@@ -626,7 +625,7 @@ class TestCreateProject(IntegrationTestCase):
 		from helixhr import api
 
 		for fn in (api.create_project, api.save_task, api.set_project_members):
-			self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[fn], ["POST"])
+			self.assertEqual(list(frappe.allowed_http_methods_for_whitelisted_func[fn]), ["POST"])
 
 	def test_all_three_methods_appear_in_the_rate_limit_policy(self):
 		for action in ("create_project", "save_task", "set_project_members"):
@@ -1164,7 +1163,7 @@ class TestProjectListFieldsAndAddTasks(IntegrationTestCase):
 	def test_post_only_and_in_the_rate_limit_policy(self):
 		from helixhr import api
 
-		self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[api.add_tasks], ["POST"])
+		self.assertEqual(list(frappe.allowed_http_methods_for_whitelisted_func[api.add_tasks]), ["POST"])
 		self.assertIn("add_tasks", RATE_LIMIT_POLICY)
 
 
@@ -1375,7 +1374,7 @@ class TestAddProjectMembers(IntegrationTestCase):
 	def test_post_only_and_in_the_rate_limit_policy(self):
 		from helixhr import api
 
-		self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[api.add_project_members], ["POST"])
+		self.assertEqual(list(frappe.allowed_http_methods_for_whitelisted_func[api.add_project_members]), ["POST"])
 		self.assertIn("add_project_members", RATE_LIMIT_POLICY)
 
 

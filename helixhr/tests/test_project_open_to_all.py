@@ -325,7 +325,7 @@ class TestProjectOpenToAll(IntegrationTestCase):
 		from helixhr import api
 
 		self.assertEqual(
-			frappe.allowed_http_methods_for_whitelisted_func[api.set_project_open_to_all], ["POST"]
+			list(frappe.allowed_http_methods_for_whitelisted_func[api.set_project_open_to_all]), ["POST"]
 		)
 		self.assertIn("set_project_open_to_all", RATE_LIMIT_POLICY)
 
